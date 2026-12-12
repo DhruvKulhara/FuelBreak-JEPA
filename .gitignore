@@ -224,3 +224,7 @@ __marimo__/
 simfire_out/
 *.png
 *.npy
+data/
+data_test/
+*.log
+sample.png

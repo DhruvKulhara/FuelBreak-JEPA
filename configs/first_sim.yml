@@ -1,0 +1,58 @@
+area:
+  screen_size: [64, 64]   # grid size in cells (rows, columns)
+  pixel_scale: 50         # each cell is 50 ft x 50 ft
+display:
+  fire_size: 2
+  control_line_size: 2
+  agent_size: 4
+simulation:
+  update_rate: 1          # each step = 1 simulated minute
+  runtime: 24h            # hard stop for the fire
+  headless: true          # no pygame window
+  draw_spread_graph: false
+  record: false
+  save_data: false
+  data_type: "npy"
+  sf_home: "./simfire_out"
+mitigation:
+  ros_attenuation: true   # fire lines slow the fire down
+operational:              # only used for real LANDFIRE maps; ignored here
+  seed:
+  latitude: 39.67
+  longitude: -119.8
+  height: 4000
+  width: 4000
+  resolution: 30
+  year: 2020
+terrain:
+  topography:
+    type: functional
+    functional:
+      function: perlin    # made-up rolling hills
+      perlin:
+        octaves: 3
+        persistence: 0.7
+        lacunarity: 2.0
+        seed: 827
+        range_min: 100.0  # lowest elevation (ft)
+        range_max: 300.0  # highest elevation (ft)
+  fuel:
+    type: functional
+    functional:
+      function: chaparral # shrubland fuel everywhere
+      chaparral:
+        seed: 1113
+fire:
+  fire_initial_position:
+    type: static
+    static:
+      position: (32, 32)  # ignition point (x, y) = map center
+  max_fire_duration: 4    # minutes a cell burns before it is BURNED
+  diagonal_spread: true
+environment:
+  moisture: 0.03          # fuel moisture, 3% = very dry
+wind:
+  function: simple
+  simple:
+    speed: 7              # mph
+    direction: 90.0       # degrees

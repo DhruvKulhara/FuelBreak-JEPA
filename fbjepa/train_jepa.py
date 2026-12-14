@@ -158,6 +158,9 @@ for epoch in range(start_epoch, args.epochs):
                 "opt": opt.state_dict(), "epoch": epoch,
                 "step": step, "best": best, "bad": bad_epochs, "rng": torch.get_rng_state()},
                last_path)
+    if epoch >= 4 and va[3] > 10:                   # healthy runs sit near 1-3
+        print("STOPPED: the latents collapsed (validation SIGReg above 10). Tell Claude.")
+        break
     if bad_epochs >= args.patience:
         print("early stop: validation loss stopped improving")
         break

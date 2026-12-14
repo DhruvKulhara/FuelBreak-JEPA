@@ -314,7 +314,10 @@ class JEPA(nn.Module):
         pair_loss = torch.zeros((), device=z.device)
         if pair_weight > 0:
             h = z.shape[0] // 2                                 # first half vs. its sibling layouts
-            real_diff = z[:h, 1:] - z[h:, 1:]                   # how the real futures differ
+            # .detach(): the real difference is only a target. Without it (our first
+            # try) the easiest way to shrink this loss was to make ALL latents the
+            # same, and the encoder collapsed (SIGReg rose to 25, readout R2 = 0).
+            real_diff = (z[:h, 1:] - z[h:, 1:]).detach()        # how the real futures differ
             imag_diff = roll[:h, 1:] - roll[h:, 1:]             # how the imagined futures differ
             scale = real_diff.pow(2).mean().detach() + 1e-6     # typical size of a real difference
             pair_loss = (imag_diff - real_diff).pow(2).mean() / scale

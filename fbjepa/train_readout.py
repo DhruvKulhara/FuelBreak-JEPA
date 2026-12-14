@@ -72,7 +72,7 @@ z_va, y_va = latents(val)
 print(f"readout training examples: {len(y_tr)}  validation: {len(y_va)}")
 
 head = Readout().to(device)
-opt = torch.optim.AdamW(head.parameters(), lr=1e-3, weight_decay=1e-4)
+opt = torch.optim.AdamW(head.parameters(), lr=3e-4, weight_decay=1e-2)  # gentler: it overfit at 1e-3
 best, bad = float("inf"), 0
 for epoch in range(args.epochs):
     head.train()

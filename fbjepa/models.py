@@ -280,7 +280,7 @@ class JEPA(nn.Module):
             z = torch.cat([z, nxt], dim=1)
         return z
 
-    def loss(self, obs, masks, sigreg, lam, roll_weight=1.0):
+    def loss(self, obs, masks, sigreg, lam, roll_weight=1.0, pair_weight=0.0):
         """Training loss: next-latent prediction error + rollout error + lam * SIGReg.
 
         le-wm uses only the first part ("teacher forcing": the predictor always
@@ -291,6 +291,15 @@ class JEPA(nn.Module):
         not read them. The rollout term trains exactly what the planner does:
         start from z_0, feed each prediction back in, and compare every
         imagined step with the real latent.
+
+        pair_weight > 0 adds the "counterfactual pair" term. Then the batch's
+        second half holds, for each fire in the first half, another layout on
+        the SAME landscape. The planner only cares how layouts DIFFER, and those
+        differences are small next to the differences between landscapes, so
+        the plain losses barely notice them. This term compares the imagined
+        difference between the two layouts with the real difference, divided by
+        the size of the real difference, so small differences count fully.
+        Returns also the last imagined latent (for the optional burned-area head).
         """
         z = self.encode(obs)                                    # (B, 7, dim)
         a = self.act(masks, obs)
@@ -302,7 +311,15 @@ class JEPA(nn.Module):
         roll_loss = (roll[:, 1:] - z[:, 1:]).pow(2).mean()
         sig_loss = sigreg(z.transpose(0, 1))                    # SIGReg wants (T, B, dim)
         total = pred_loss + roll_weight * roll_loss + lam * sig_loss
-        return total, pred_loss, roll_loss, sig_loss
+        pair_loss = torch.zeros((), device=z.device)
+        if pair_weight > 0:
+            h = z.shape[0] // 2                                 # first half vs. its sibling layouts
+            real_diff = z[:h, 1:] - z[h:, 1:]                   # how the real futures differ
+            imag_diff = roll[:h, 1:] - roll[h:, 1:]             # how the imagined futures differ
+            scale = real_diff.pow(2).mean().detach() + 1e-6     # typical size of a real difference
+            pair_loss = (imag_diff - real_diff).pow(2).mean() / scale
+            total = total + pair_weight * pair_loss
+        return total, pred_loss, roll_loss, sig_loss, pair_loss, roll[:, -1]
 
 
 # --------------------------------------------------------------------------

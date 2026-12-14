@@ -117,6 +117,12 @@ class FireData:
         return land_rows * 8                                    # files always hold 8 fires, layout 0 first
 
 
+def siblings(idx, generator=None):
+    """For each fire, a different fire on the same landscape (another of its 8 layouts)."""
+    shift = torch.randint(1, 8, (len(idx),), generator=generator)  # 1..7, never 0 = itself
+    return (idx // 8) * 8 + (idx % 8 + shift) % 8
+
+
 def batches(n, batch_size, shuffle, generator=None):
     """Yield lists of row numbers 0..n-1 in groups of batch_size (like a DataLoader)."""
     order = torch.randperm(n, generator=generator) if shuffle else torch.arange(n)

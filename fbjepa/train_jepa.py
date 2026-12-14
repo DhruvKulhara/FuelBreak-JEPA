@@ -31,6 +31,7 @@ p.add_argument("--max-hours", type=float, default=22.0)  # hard time limit per s
 p.add_argument("--batch", type=int, default=64)
 p.add_argument("--lr", type=float, default=3e-4)
 p.add_argument("--lam", type=float, default=0.09)    # SIGReg weight (le-wm default)
+p.add_argument("--roll", type=float, default=1.0)    # weight of the 6-step rollout loss (0 = pure le-wm)
 p.add_argument("--limit", type=int, default=None)    # use only this many landscapes (testing)
 args = p.parse_args()
 
@@ -76,10 +77,10 @@ if os.path.exists(last_path):                        # resume after a crash or a
 
 
 def run_epoch(data, training):
-    """One pass over the data. Returns the average total, prediction and SIGReg losses."""
+    """One pass over the data. Returns the average total, prediction, rollout and SIGReg losses."""
     global step
     model.train(training)
-    sums, n = [0.0, 0.0, 0.0], 0
+    sums, n = [0.0, 0.0, 0.0, 0.0], 0
     # Validation batches are shuffled too, with a fixed seed so every epoch sees the same
     # batches. Without shuffling, a batch holds the 8 near-identical fires of only 4
     # landscapes, which looks very un-Gaussian and makes the SIGReg number meaningless.
@@ -89,7 +90,7 @@ def run_epoch(data, training):
         obs, masks, _ = data.batch(idx, device)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
             with torch.set_grad_enabled(training):
-                loss, pred_l, sig_l = model.loss(obs, masks, sigreg, args.lam)
+                loss, pred_l, roll_l, sig_l = model.loss(obs, masks, sigreg, args.lam, args.roll)
         if training:
             for g in opt.param_groups:
                 g["lr"] = lr_at(step)
@@ -100,8 +101,8 @@ def run_epoch(data, training):
             step += 1
             if step % 100 == 0:
                 print(f"  step {step}  loss {loss.item():.4f}  pred {pred_l.item():.4f}  "
-                      f"sigreg {sig_l.item():.3f}", flush=True)
-        for i, v in enumerate((loss, pred_l, sig_l)):
+                      f"rollout {roll_l.item():.4f}  sigreg {sig_l.item():.3f}", flush=True)
+        for i, v in enumerate((loss, pred_l, roll_l, sig_l)):
             sums[i] += v.item()
         n += 1
     return [s / max(n, 1) for s in sums]
@@ -115,13 +116,14 @@ for epoch in range(start_epoch, args.epochs):
     va = run_epoch(val, False)
     minutes = (time.time() - t0) / 60
     print(f"epoch {epoch}: train {tr[0]:.4f}  val {va[0]:.4f} (pred {va[1]:.4f}, "
-          f"sigreg {va[2]:.3f})  {minutes:.1f} min", flush=True)
+          f"rollout {va[2]:.4f}, sigreg {va[3]:.3f})  {minutes:.1f} min", flush=True)
     new_file = not os.path.exists(log_path)
     with open(log_path, "a", newline="") as f:
         w = csv.writer(f)
         if new_file:
-            w.writerow(["epoch", "train_loss", "val_loss", "val_pred", "val_sigreg", "minutes"])
-        w.writerow([epoch, tr[0], va[0], va[1], va[2], minutes])
+            w.writerow(["epoch", "train_loss", "val_loss", "val_pred", "val_rollout",
+                        "val_sigreg", "minutes"])
+        w.writerow([epoch, tr[0], va[0], va[1], va[2], va[3], minutes])
 
     if va[0] < best:                                 # better on validation: keep this model
         best, bad_epochs = va[0], 0

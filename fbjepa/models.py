@@ -280,14 +280,29 @@ class JEPA(nn.Module):
             z = torch.cat([z, nxt], dim=1)
         return z
 
-    def loss(self, obs, masks, sigreg, lam):
-        """le-wm training loss: next-latent prediction error + lam * SIGReg."""
+    def loss(self, obs, masks, sigreg, lam, roll_weight=1.0):
+        """Training loss: next-latent prediction error + rollout error + lam * SIGReg.
+
+        le-wm uses only the first part ("teacher forcing": the predictor always
+        gets the REAL previous latents). Our planner instead starts from minute 0
+        and must imagine all 6 steps on its own. With teacher forcing alone, our
+        first PC run predicted one step well, but its 6-step rollouts drifted
+        far off (error as big as the latents themselves), so the readout could
+        not read them. The rollout term trains exactly what the planner does:
+        start from z_0, feed each prediction back in, and compare every
+        imagined step with the real latent.
+        """
         z = self.encode(obs)                                    # (B, 7, dim)
         a = self.act(masks, obs)
         pred = self.predict(z[:, :-1], a)                       # predict z_1..z_6 from z_0..z_5
         pred_loss = (pred - z[:, 1:]).pow(2).mean()             # no stop-gradient, as in le-wm
+        roll = z[:, :1]                                         # start: real minute 0 only
+        for _ in range(z.shape[1] - 1):                         # 6 imagined steps, WITH gradients
+            roll = torch.cat([roll, self.predict(roll, a)[:, -1:]], dim=1)
+        roll_loss = (roll[:, 1:] - z[:, 1:]).pow(2).mean()
         sig_loss = sigreg(z.transpose(0, 1))                    # SIGReg wants (T, B, dim)
-        return pred_loss + lam * sig_loss, pred_loss, sig_loss
+        total = pred_loss + roll_weight * roll_loss + lam * sig_loss
+        return total, pred_loss, roll_loss, sig_loss
 
 
 # --------------------------------------------------------------------------

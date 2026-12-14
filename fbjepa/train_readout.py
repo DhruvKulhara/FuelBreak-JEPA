@@ -25,7 +25,7 @@ from models import JEPA, Readout
 p = argparse.ArgumentParser()
 p.add_argument("--data", default="../data")
 p.add_argument("--jepa", default="runs/jepa_s0/best.pt")
-p.add_argument("--out", default=None)                # default: readout.pt next to the JEPA
+p.add_argument("--out", default=None)                # default: readout.pt (or readout_encoder.pt) next to the JEPA
 p.add_argument("--source", choices=["rollout", "encoder"], default="rollout")
 p.add_argument("--epochs", type=int, default=30)
 p.add_argument("--patience", type=int, default=5)
@@ -36,7 +36,8 @@ args = p.parse_args()
 
 set_seed(args.seed)
 device = pick_device()
-out = args.out or os.path.join(os.path.dirname(args.jepa), "readout.pt")
+name = "readout.pt" if args.source == "rollout" else "readout_encoder.pt"  # planner uses readout.pt
+out = args.out or os.path.join(os.path.dirname(args.jepa), name)
 
 jepa = JEPA().to(device)
 jepa.load_state_dict(torch.load(args.jepa, map_location=device)["model"])
@@ -101,5 +102,9 @@ if args.source == "rollout":
     m = prediction_metrics(pred, y_va.numpy() * GRID * GRID, val.land.numpy())
     print("validation (imagined minute 30 vs SimFire):", m)
 else:
-    print("validation MAE (cells):", np.abs(pred - y_va.numpy() * GRID * GRID).mean())
+    # encoder mode has 7 rows per fire (one per minute); keep minute 30 only. This is
+    # the best the readout could do if the predictor imagined perfectly (an upper bound).
+    last = np.arange(6, len(pred), 7)
+    m = prediction_metrics(pred[last], y_va.numpy()[last] * GRID * GRID, val.land.numpy())
+    print("validation (REAL minute 30 latent vs SimFire, upper bound):", m)
 print("saved", out)

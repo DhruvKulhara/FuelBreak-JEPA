@@ -71,7 +71,7 @@ if os.path.exists(last_path):                        # resume after a crash or a
     model.load_state_dict(ck["model"])
     opt.load_state_dict(ck["opt"])
     start_epoch, step, best, bad_epochs = ck["epoch"] + 1, ck["step"], ck["best"], ck["bad"]
-    torch.set_rng_state(ck["rng"])
+    torch.set_rng_state(ck["rng"].cpu())             # map_location moved it to the GPU; it must be on the CPU
     print(f"resumed from epoch {ck['epoch']}")
 
 

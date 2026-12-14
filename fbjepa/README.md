@@ -1,0 +1,113 @@
+# FuelBreak-JEPA: code guide
+
+Planning wildfire fuel breaks with a latent world model. This file explains how the code fits together and why it is built this way. Every script also has a comment on almost every line, so read the two side by side.
+
+## Folders
+
+```
+generate_data.py     makes the dataset (repo root, unchanged)
+fbjepa/              everything new: models, training, planner, baselines, evaluation
+  common.py          shared settings (grid size, budget), picking the GPU, building the picture channels
+  data.py            loads all fires into memory, hands out batches
+  models.py          JEPA (encoder, action encoder, predictor, SIGReg), readout head, pixel world model
+  train_jepa.py      trains the JEPA (step 3 of the research plan)
+  train_readout.py   trains the burned-area readout head on the frozen JEPA
+  train_pixel.py     trains the pixel-space world model (baseline for H3)
+  layouts.py         how a layout is described and drawn; random and rule-of-thumb layouts
+  planner.py         the CEM planner and the three scorers (JEPA, pixel model, SimFire)
+  simfire_tools.py   rebuilds any dataset landscape in SimFire and burns a layout on it
+  evaluate.py        every method proposes a layout for each test scenario, SimFire scores it (step 6)
+  analyze.py         reduction %, bootstrap CIs, speed-up, Wilcoxon + Holm (Data Analysis section)
+  plan_demo.py       plans one landscape and draws all methods side by side
+  check_wind.py      checks which way SimFire's wind direction pushes the fire
+  metrics.py         MAE, R², and within-landscape rank correlation
+  smoke_test.sh      runs every piece once on a tiny slice
+data/                train/ val/ test/ landscape_*.npz   (repo root, not on GitHub, too big)
+```
+
+Run every script from inside `fbjepa/`. They find the data with `--data ../data`.
+
+## How data flows (with tensor shapes)
+
+1. **One fire** in a `.npz` file is 7 snapshots (minute 0, 5, ..., 30) of a 64×64 map of SimFire cell codes (0 unburned, 1 burning, 2 burned, 3 fire line), plus its fuel-break mask. Each file holds 8 fires on one landscape: layout 0 has no breaks, layouts 1-7 are random.
+2. `common.make_observation` turns a snapshot into 6 channels: burning, burned, elevation, wind x, wind y, moisture → `(B, 7, 6, 64, 64)`. Fuel load is the same in every cell (SimFire's "chaparral" fuel), so we leave it out.
+3. **Encoder** (a small Vision Transformer) sees only the 2 fire channels of each snapshot → latent `z`, 192 numbers → `(B, 7, 192)`.
+4. **Action encoder** (a small CNN) sees the fuel-break mask plus the 4 landscape channels → action vector `a`, 192 numbers → `(B, 192)`.
+5. **Predictor** (a causal transformer, 1 token per minute) gets `z_0 … z_5` and `a`, and predicts `z_1 … z_6`. Loss = mean squared error between predicted and real next latents + 0.09 × SIGReg. Exactly le-wm's loss.
+6. **Readout head** (an MLP) learns, with the JEPA frozen, to turn the imagined minute-30 latent into the fraction of the map burned.
+7. **Planner**: encode minute 0 once, then for each of 100 candidate layouts compute `a`, roll the predictor forward 6 steps, and read off the burned area. CEM keeps the best 10, adjusts, and repeats.
+
+## Design decisions judges may ask about
+
+**Why is the layout the "action"?** In le-wm the action is what the agent does (for example, a push). Our agent's only choice is where the breaks go, and they are built before the fire, so the action is the layout, and it is the same at every time step.
+
+**Why does the encoder see only the fire, and the action encoder the landscape?** Our first version gave the encoder all 6 channels. On the test slice, its latents for the 8 layouts of the same landscape were almost identical: variance within a landscape was 0.00002 against 1.0 between landscapes. The encoder spent its numbers on wind and terrain (which differ a lot between landscapes) and ignored the fire's shape, which is the only thing breaks change. The readout then could not rank layouts at all (rank correlation 0.02). After moving the landscape into the action input, within-landscape variance rose to 0.20 and rank correlation to 0.33 after the same short CPU training. This is a good story for the poster: a failure we measured and fixed.
+
+**Why 7-frame sequences instead of le-wm's 4?** le-wm trains on windows of 3 history frames + 1 target. Our planner starts from minute 0 with no history at all, so the predictor must work with 1, 2, ... 6 frames of history. Training on the whole 7-frame fire with a causal mask teaches all of those at once (position t can only see 0…t).
+
+**Why is the readout trained on imagined latents?** In the planner, the head only ever sees latents the predictor imagined, never encoded real pictures. Training it on exactly that input avoids a mismatch. `--source encoder` trains on real pictures instead, for comparison.
+
+**What is SIGReg?** If the only loss were "predict the next latent", the encoder could cheat by sending every picture to the same point: then prediction is perfect and useless (called collapse). SIGReg pushes the batch of latents to look like a standard normal distribution. It checks this along 1024 random directions, using the Epps-Pulley test, which compares the data's characteristic function with the normal one. The code is le-wm's, with our comments.
+
+**Why CEM?** It needs no gradients, works with whole-number layout descriptions, and is the planner le-wm uses. The same CEM code runs with three scorers (JEPA, pixel model, SimFire), so planner quality differences come only from the scorer.
+
+**Why are planned layouts limited to the training distribution?** Every segment starts within 12 cells of ignition and runs in one of 4 directions, just like the random layouts in the data. The world model has never seen anything else, so asking it about other layouts would be guessing.
+
+**Rule of thumb, defined before any experiment:** two 30-cell lines across the wind, 2 and 5 cells downwind of the ignition point. `check_wind.py` confirmed that SimFire's wind setting points where the fire goes: 0° = up the map, 90° = right. Median error 3.4° over 152 windy fires.
+
+**How does SimFire score layouts later?** `generate_data.py` seeds each landscape with its number, so `simfire_tools.rebuild` can replay it exactly. We checked this: rebuilt fires match the saved fires cell for cell, and SimFire gives the same answer when run twice.
+
+## Running on the Mac (smoke test, about 5 minutes)
+
+```bash
+# 1. data: copy fbj_data.tar from OneDrive into the repo folder (FuelBreak-JEPA/), then
+tar -xf fbj_data.tar           # check that data/train/landscape_00000.npz now exists
+# 2. a Python environment (any Python 3.9 or newer)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch numpy scipy pandas matplotlib
+# 3. run every piece on a tiny slice
+cd fbjepa
+bash smoke_test.sh ../data
+```
+
+It prints `device: mps` when it is using the Mac's GPU. SimFire is not needed on the Mac. `plan_demo.py` then shows only model predictions, and `evaluate.py` (which needs SimFire) runs on the PC.
+
+The first full load of a split reads all 8,000 training files and saves `data/packed_train.npz`. After that, loading takes seconds.
+
+## Training plan on the PC (Dec 23-30)
+
+On the PC, use the repo's `.venv` from SETUP.md: it already has SimFire and PyTorch with CUDA 12.8, which supports the RTX 5070. Install the two extras once: `uv pip install scipy pandas`.
+
+```bash
+cd fbjepa
+for s in 0 1 2; do
+  python train_jepa.py --data ../data --out runs/jepa_s$s --seed $s
+  python train_readout.py --data ../data --jepa runs/jepa_s$s/best.pt --seed $s
+  python train_pixel.py --data ../data --out runs/pixel_s$s --seed $s
+done
+```
+
+- **Time:** our model does about 4-5× less work per step than the le-wm Two-Room run (6 encoder layers instead of 12, and 65 tokens per picture instead of 257). It also needs no data workers. From the 3.43 it/s we measured, we expect roughly 15 it/s, 1,000 steps per epoch, and **about 1-2 minutes per epoch**. With 60 epochs at most and early stopping (patience 6), one seed should take 1-2 hours, so 3 seeds fit in one day, not three. Check the minutes printed after epoch 0 and adjust `--epochs` if needed. `--max-hours 22` is a safety stop.
+- **Crash-safe:** every epoch saves `last.pt`. If WSL crashes, run the same command again and it resumes.
+- **RAM:** the training set is about 1.8 GB in memory, with no loader workers, so the 24 GB WSL limit is fine.
+- **Dec 30 checkpoint ("does the readout rank layouts well?"):** `train_readout.py` prints `rank_rho` at the end. That is the average Spearman correlation between predicted and true burned area across the 8 layouts of each validation landscape. 1 is perfect and 0 is random.
+
+Then evaluate (Dec 31 onward):
+
+```bash
+python evaluate.py --data ../data --n 300 --methods none,random,rule,jepa,pixel \
+    --jepa runs/jepa_s0/best.pt --pixel runs/pixel_s0/best.pt --out results/eval_s0.csv
+python evaluate.py --data ../data --n 300 --methods sim --workers 12 --out results/eval_sim.csv
+python analyze.py results/eval_s0.csv results/eval_sim.csv
+```
+
+The simulator planner scores about 300-600 layouts per scenario at roughly 0.3 s each, so 300 scenarios take about 1.5 hours on 12 cores.
+
+## What the smoke test showed (400 landscapes on a cloud CPU, NOT results)
+
+All six methods ran end to end and were scored by SimFire. The models were trained for only minutes on 3% of the data, so the model numbers mean nothing yet. These things are worth knowing now:
+
+- The **simulator planner reduced burned area by about 98%** on 2 scenarios: it learned to put a box of breaks around the ignition point. Because the planner knows exactly where the fire starts, enclosing it is almost always best. This could become a judge's question ("you knew where the fire would start"). One fix is to score each layout over several ignition points and winds. That is close to plan step 8 (priority map), so it is worth discussing with Dr. Aledhari before the main evaluation.
+- In the generated data, about 1% of random layouts (27 of 2,800) burned slightly more than no breaks. This is a small SimFire quirk to mention, not a bug in our code.
+- JEPA planning took about 0.5-1 s per scenario on a CPU. The pixel model took about 12 s and the simulator planner about 45 s, so the speed side of H2 looks very achievable.

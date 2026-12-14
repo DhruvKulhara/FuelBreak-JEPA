@@ -228,3 +228,6 @@ data/
 data_test/
 *.log
 sample.png
+fbjepa/runs/
+fbjepa/results/
+*.pt

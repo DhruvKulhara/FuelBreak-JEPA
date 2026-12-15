@@ -20,7 +20,7 @@ import torch
 from common import GRID, burned_fraction, pick_device, set_seed
 from data import FireData, batches
 from metrics import prediction_metrics
-from models import JEPA, Readout
+from models import Readout, load_jepa
 
 p = argparse.ArgumentParser()
 p.add_argument("--data", default="../data")
@@ -39,9 +39,7 @@ device = pick_device()
 name = "readout.pt" if args.source == "rollout" else "readout_encoder.pt"  # planner uses readout.pt
 out = args.out or os.path.join(os.path.dirname(args.jepa), name)
 
-jepa = JEPA().to(device)
-jepa.load_state_dict(torch.load(args.jepa, map_location=device)["model"])
-jepa.eval()                                          # frozen: BatchNorm and dropout in test mode
+jepa = load_jepa(args.jepa, device)                  # frozen: eval() puts BatchNorm and dropout in test mode
 for prm in jepa.parameters():
     prm.requires_grad = False
 

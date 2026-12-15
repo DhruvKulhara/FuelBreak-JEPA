@@ -18,7 +18,7 @@ import torch                                             # noqa: E402
 from common import downwind_vector, pick_device          # noqa: E402
 from data import FireData                                # noqa: E402
 from layouts import random_params, render, rule_of_thumb  # noqa: E402
-from models import JEPA, PixelWorldModel, Readout        # noqa: E402
+from models import PixelWorldModel, Readout, load_jepa        # noqa: E402
 from planner import JepaScorer, PixelScorer, cem_plan, score_once  # noqa: E402
 
 p = argparse.ArgumentParser()
@@ -39,8 +39,7 @@ ign = tuple(int(v) for v in data.ignition[row])
 wind = float(data.wind_dir[row])
 obs0 = data.start_obs(torch.tensor([row]), torch.device("cpu"))  # (1, 1, 6, 64, 64)
 
-jepa = JEPA().to(device).eval()
-jepa.load_state_dict(torch.load(args.jepa, map_location=device)["model"])
+jepa = load_jepa(args.jepa, device)
 head = Readout().to(device).eval()
 head.load_state_dict(torch.load(os.path.join(os.path.dirname(args.jepa), "readout.pt"),
                                 map_location=device)["model"])

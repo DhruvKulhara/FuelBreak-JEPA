@@ -34,6 +34,7 @@ p.add_argument("--lr", type=float, default=3e-4)
 p.add_argument("--lam", type=float, default=0.09)    # SIGReg weight (le-wm default)
 p.add_argument("--roll", type=float, default=1.0)    # weight of the 6-step rollout loss (0 = pure le-wm)
 p.add_argument("--pair", type=float, default=1.0)    # weight of the counterfactual pair loss (0 = off)
+p.add_argument("--action", choices=["vector", "spatial"], default="vector")  # how the predictor sees the breaks
 p.add_argument("--aux", type=float, default=0.0)     # weight of a burned-area head trained WITH the JEPA (0 = off)
 p.add_argument("--limit", type=int, default=None)    # use only this many landscapes (testing)
 args = p.parse_args()
@@ -47,7 +48,7 @@ train = FireData(args.data, "train", args.limit)
 val = FireData(args.data, "val", args.limit and max(2, args.limit // 8))
 print(f"train fires: {len(train)}  val fires: {len(val)}")
 
-model = JEPA().to(device)
+model = JEPA(action=args.action).to(device)
 sigreg = SIGReg().to(device)
 # Optional helper head (--aux): predicts the final burned fraction from the imagined
 # minute-30 latent while the JEPA trains, so the latents are pushed to keep that

@@ -207,6 +207,90 @@ class Predictor(nn.Module):
         return self.norm(x)
 
 
+class CrossAttention(nn.Module):
+    """Each time token (a query) looks at all 64 map patches of the action (keys/values)."""
+
+    def __init__(self, dim, heads, dim_head, dropout=0.0):
+        super().__init__()
+        inner = heads * dim_head
+        self.heads = heads
+        self.dropout = dropout
+        self.to_q = nn.Linear(dim, inner, bias=False)
+        self.to_kv = nn.Linear(dim, inner * 2, bias=False)
+        self.to_out = nn.Linear(inner, dim)
+
+    def forward(self, x, ctx):                                 # x (B, T, dim), ctx (B, 64, dim)
+        B, T, _ = x.shape
+        q = self.to_q(x).view(B, T, self.heads, -1).transpose(1, 2)
+        k, v = self.to_kv(ctx).chunk(2, dim=-1)
+        k, v = (t.view(B, ctx.shape[1], self.heads, -1).transpose(1, 2) for t in (k, v))
+        drop = self.dropout if self.training else 0.0
+        out = F.scaled_dot_product_attention(q, k, v, dropout_p=drop)  # no causal mask: the map is fixed
+        return self.to_out(out.transpose(1, 2).reshape(B, T, -1))
+
+
+class CrossBlock(nn.Module):
+    """Predictor block for the spatial action: look back in time, then look at the map, then think."""
+
+    def __init__(self, dim, heads, dim_head, mlp_dim, dropout=0.0):
+        super().__init__()
+        self.norm1 = nn.LayerNorm(dim)
+        self.attn = Attention(dim, heads, dim_head, dropout)
+        self.norm2 = nn.LayerNorm(dim)
+        self.cross = CrossAttention(dim, heads, dim_head, dropout)
+        self.norm3 = nn.LayerNorm(dim)
+        self.mlp = FeedForward(dim, mlp_dim, dropout)
+
+    def forward(self, x, ctx):
+        x = x + self.attn(self.norm1(x), causal=True)          # earlier minutes of this fire
+        x = x + self.cross(self.norm2(x), ctx)                 # where the breaks, hills and wind are
+        x = x + self.mlp(self.norm3(x))
+        return x
+
+
+class SpatialActionEncoder(nn.Module):
+    """Fuel breaks + landscape -> 64 tokens, one per 8x8 patch of the map (not one vector).
+
+    The vector ActionEncoder squeezes the whole layout into 192 numbers, so the
+    predictor must guess WHERE the breaks are from a summary. The pixel model,
+    which planned better, sees every cell. Here the predictor can attend to the
+    exact patches near the fire, the way the encoder's ViT sees the fire.
+    """
+
+    def __init__(self, dim=192, patch=8, depth=2, heads=3):
+        super().__init__()
+        self.stem = nn.Sequential(nn.Conv2d(COND_CH, 32, 3, padding=1), nn.GELU())  # sharpen thin lines
+        self.patchify = nn.Conv2d(32, dim, kernel_size=patch, stride=patch)
+        self.pos = nn.Parameter(torch.randn(1, (GRID // patch) ** 2, dim) * 0.02)
+        self.blocks = nn.ModuleList([Block(dim, heads, dim // heads, dim * 4) for _ in range(depth)])
+        self.norm = nn.LayerNorm(dim)
+
+    def forward(self, mask, land):                              # -> (B, 64, dim)
+        x = self.stem(torch.cat([mask[:, None].float(), land], dim=1))
+        x = self.patchify(x).flatten(2).transpose(1, 2) + self.pos
+        for block in self.blocks:
+            x = block(x)                                       # patches share information
+        return self.norm(x)
+
+
+class SpatialPredictor(nn.Module):
+    """Like Predictor, but conditioned on the 64 action tokens through cross-attention."""
+
+    def __init__(self, dim=192, depth=6, heads=16, dim_head=64, mlp_dim=2048,
+                 max_frames=7, dropout=0.1):
+        super().__init__()
+        self.time_pos = nn.Parameter(torch.randn(1, max_frames, dim) * 0.02)
+        self.blocks = nn.ModuleList([CrossBlock(dim, heads, dim_head, mlp_dim, dropout)
+                                     for _ in range(depth)])
+        self.norm = nn.LayerNorm(dim)
+
+    def forward(self, z, a):                                   # z (B, T, dim), a (B, 64, dim)
+        x = z + self.time_pos[:, :z.shape[1]]
+        for block in self.blocks:
+            x = block(x, a)
+        return self.norm(x)
+
+
 class SIGReg(nn.Module):
     """Sketched Isotropic Gaussian Regularizer (copied from le-wm module.py).
 
@@ -244,12 +328,16 @@ class SIGReg(nn.Module):
 class JEPA(nn.Module):
     """Encoder + action encoder + predictor + projectors, trained end to end."""
 
-    def __init__(self, dim=192, enc_depth=6, pred_depth=6):
+    def __init__(self, dim=192, enc_depth=6, pred_depth=6, action="vector"):
         super().__init__()
         self.encoder = Encoder(dim=dim, depth=enc_depth)
         self.projector = MLP(dim, 2048)                         # le-wm: projector after encoder
-        self.action_encoder = ActionEncoder(dim)
-        self.predictor = Predictor(dim=dim, depth=pred_depth)
+        if action == "spatial":                                 # breaks as a map of 64 tokens
+            self.action_encoder = SpatialActionEncoder(dim)
+            self.predictor = SpatialPredictor(dim=dim, depth=pred_depth)
+        else:                                                   # breaks as one vector (le-wm style)
+            self.action_encoder = ActionEncoder(dim)
+            self.predictor = Predictor(dim=dim, depth=pred_depth)
         self.pred_proj = MLP(dim, 2048)                         # le-wm: projector after predictor
 
     def encode(self, obs):
@@ -259,7 +347,10 @@ class JEPA(nn.Module):
         return self.projector(z).view(B, T, -1)
 
     def act(self, masks, obs):
-        """Action vector from the fuel breaks and the landscape channels of minute 0."""
+        """Action from the fuel breaks and the landscape channels of minute 0.
+
+        (B, dim) for the vector version, (B, 64, dim) for the spatial version.
+        """
         return self.action_encoder(masks, obs[:, 0, FIRE_CH:])
 
     def predict(self, z, a):
@@ -393,3 +484,12 @@ class PixelWorldModel(nn.Module):
             obs = torch.cat([probs, obs[:, 2:]], dim=1)         # new fire channels, same landscape
         # expected fraction of cells burning or burned (they can't be both)
         return (obs[:, 0] + obs[:, 1]).clamp(max=1).mean(dim=(1, 2))
+
+
+def load_jepa(path, device):
+    """Load a trained JEPA checkpoint, building the right version (vector or spatial)."""
+    ck = torch.load(path, map_location=device)
+    action = ck.get("args", {}).get("action", "vector")        # older runs were all "vector"
+    jepa = JEPA(action=action).to(device)
+    jepa.load_state_dict(ck["model"])
+    return jepa.eval()

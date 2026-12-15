@@ -133,12 +133,11 @@ if __name__ == "__main__":
                 print(f"[{i}/{len(jobs)}] {', '.join(job[1])}", flush=True)
 
     if model_methods:
-        from models import JEPA, PixelWorldModel, Readout
+        from models import PixelWorldModel, Readout, load_jepa
         device = torch.device(args.device) if args.device else pick_device()
         scorers = {}
         if "jepa" in model_methods:
-            jepa = JEPA().to(device).eval()
-            jepa.load_state_dict(torch.load(args.jepa, map_location=device)["model"])
+            jepa = load_jepa(args.jepa, device)
             head = Readout().to(device).eval()
             head.load_state_dict(torch.load(os.path.join(os.path.dirname(args.jepa), "readout.pt"),
                                             map_location=device)["model"])

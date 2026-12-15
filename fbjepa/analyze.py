@@ -21,6 +21,13 @@ for col in ["landscape_id", "burned", "no_break_burned", "reduction_pct", "plan_
     df[col] = pd.to_numeric(df[col], errors="coerce")
 df = df.dropna(subset=["landscape_id", "burned", "reduction_pct"])
 df = df.drop_duplicates(["landscape_id", "method", "run"])
+# Name each model variant by its run folder without the seed, e.g. runs/jepa_spatial_s1 ->
+# "jepa[spatial]", so different variants are never averaged together. Seeds of one
+# variant ARE averaged (that is what training 3 seeds is for).
+variant = (df["run"].astype(str).str.split("/").str[-1]
+           .str.replace(r"_s\d+$", "", regex=True).str.replace(r"^(jepa|pixel)_?", "", regex=True))
+df["method"] = [m if v in ("", "nan", "simfire") else f"{m}[{v}]"
+                for m, v in zip(df["method"], variant)]
 rng = np.random.default_rng(0)
 
 
@@ -31,36 +38,38 @@ def bootstrap_ci(x, n=10000):
     return np.percentile(means, [2.5, 97.5])
 
 
-print(f"{'method':8s} {'n':>4s} {'reduction %':>12s} {'95% CI':>17s} {'plan s':>9s}")
+print(f"{'method':16s} {'n':>4s} {'reduction %':>12s} {'95% CI':>17s} {'plan s':>9s}")
 summary = {}
 for m, g in df.groupby("method"):
     lo, hi = bootstrap_ci(g["reduction_pct"])
     summary[m] = g
-    print(f"{m:8s} {len(g):4d} {g['reduction_pct'].mean():12.1f}   [{lo:6.1f}, {hi:6.1f}] "
+    print(f"{m:16s} {len(g):4d} {g['reduction_pct'].mean():12.1f}   [{lo:6.1f}, {hi:6.1f}] "
           f"{g['plan_seconds'].mean():9.3f}")
 
-if "jepa" in summary and "sim" in summary:
-    speedup = summary["sim"]["plan_seconds"].mean() / summary["jepa"]["plan_seconds"].mean()
-    ratio = summary["jepa"]["reduction_pct"].mean() / summary["sim"]["reduction_pct"].mean()
-    print(f"\nH2: JEPA keeps {ratio * 100:.0f}% of the simulator planner's reduction, "
-          f"and plans {speedup:.0f}x faster")
+jepas = [m for m in summary if m.startswith("jepa") and "check" not in m]
+for j in jepas:
+    if "sim" in summary:
+        speedup = summary["sim"]["plan_seconds"].mean() / summary[j]["plan_seconds"].mean()
+        ratio = summary[j]["reduction_pct"].mean() / summary["sim"]["reduction_pct"].mean()
+        print(f"H2 {j}: keeps {ratio * 100:.0f}% of the simulator planner's reduction, "
+              f"plans {speedup:.0f}x faster")
 
-if "jepa" in summary:
-    # paired tests: same scenarios, JEPA vs each other method
+for j in jepas:
+    # paired tests: same scenarios, this JEPA variant vs each other method
     wide = df.pivot_table(index="landscape_id", columns="method", values="burned")
-    others = [m for m in wide.columns if m != "jepa"]
+    others = [m for m in wide.columns if m != j]
     tests = []
     for m in others:
-        both = wide[["jepa", m]].dropna()
-        if len(both) >= 5 and (both["jepa"] != both[m]).any():
-            stat, pval = wilcoxon(both["jepa"], both[m])
-            tests.append((m, len(both), pval, (both["jepa"] - both[m]).median()))
+        both = wide[[j, m]].dropna()
+        if len(both) >= 5 and (both[j] != both[m]).any():
+            stat, pval = wilcoxon(both[j], both[m])
+            tests.append((m, len(both), pval, (both[j] - both[m]).median()))
     # Holm correction: sort p-values, multiply the k-th smallest by (number left), keep monotone
     tests.sort(key=lambda t: t[2])
     adjusted, running = [], 0.0
     for k, t in enumerate(tests):
         running = max(running, min(1.0, t[2] * (len(tests) - k)))
         adjusted.append(running)
-    print("\nJEPA vs     n   median burned difference (cells)   Holm p")
+    print(f"\n{j} vs   n   median burned difference (cells)   Holm p")
     for (m, n, _, med), padj in zip(tests, adjusted):
-        print(f"{m:8s} {n:4d}   {med:+10.0f}                         {padj:.4g}")
+        print(f"{m:16s} {n:4d}   {med:+10.0f}                         {padj:.4g}")

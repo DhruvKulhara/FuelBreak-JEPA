@@ -7,6 +7,9 @@ Methods (Research Plan, step 5):
   jepa     CEM planner + JEPA world model + readout head   (our method)
   pixel    CEM planner + pixel-space world model           (H3 baseline)
   sim      CEM planner + SimFire itself                    (H2 ceiling and speed reference)
+  jepa_check, pixel_check   (extra, exploratory, not a pre-registered hypothesis)
+           the model's CEM search screens the layouts, then SimFire checks only its
+           --check-k best different layouts and the best of those is chosen
 
 Usage on the PC (needs SimFire):
   # fast methods + model planners, on the GPU, one process:
@@ -43,6 +46,7 @@ p.add_argument("--workers", type=int, default=1)             # only for none/ran
 p.add_argument("--pop", type=int, default=100)               # CEM settings, the same for every planner
 p.add_argument("--elites", type=int, default=10)
 p.add_argument("--iters", type=int, default=6)
+p.add_argument("--check-k", type=int, default=10)            # layouts SimFire checks for *_check
 p.add_argument("--device", default=None)                     # e.g. cpu, to time the JEPA on a CPU
 args = p.parse_args()
 
@@ -74,6 +78,14 @@ def run_methods(row, methods, scorers):
             mask = render(random_params(np.random.default_rng(lid)), ignition)[0]
         elif m == "rule":
             mask = render(rule_of_thumb(ignition, float(data.wind_dir[row])), ignition)[0]
+        elif m.endswith("_check"):                           # model screens, SimFire checks the top few
+            base = m[:-len("_check")]
+            mask, pred, evals, _, top = cem_plan(scorers[base][0], obs0, ignition, seed=lid,
+                                                 pop=args.pop, elites=args.elites,
+                                                 iters=args.iters, top_k=args.check_k)
+            burns = [burn(sim, t.numpy()) for t in top]      # these SimFire runs count as planning time
+            mask = top[int(np.argmin(burns))]
+            run = scorers[base][1]
         else:                                                # a CEM planner
             scorer = SimScorer(sim) if m == "sim" else scorers[m][0]
             run = "simfire" if m == "sim" else scorers[m][1]
@@ -115,7 +127,7 @@ if __name__ == "__main__":
             writer.writerow(r)
         f.flush()
 
-    model_methods = [m for m in methods if m in ("jepa", "pixel")]
+    model_methods = [m for m in methods if m.split("_")[0] in ("jepa", "pixel")]
     todo_simple = [m for m in methods if m not in model_methods]
     if todo_simple:
         jobs = [(r, missing(r, todo_simple, done)) for r in rows]
@@ -136,20 +148,20 @@ if __name__ == "__main__":
         from models import PixelWorldModel, Readout, load_jepa
         device = torch.device(args.device) if args.device else pick_device()
         scorers = {}
-        if "jepa" in model_methods:
+        if "jepa" in model_methods or "jepa_check" in model_methods:
             jepa = load_jepa(args.jepa, device)
             head = Readout().to(device).eval()
             head.load_state_dict(torch.load(os.path.join(os.path.dirname(args.jepa), "readout.pt"),
                                             map_location=device)["model"])
             scorers["jepa"] = (JepaScorer(jepa, head, device), os.path.dirname(args.jepa))
-        if "pixel" in model_methods:
+        if "pixel" in model_methods or "pixel_check" in model_methods:
             pix = PixelWorldModel().to(device).eval()
             pix.load_state_dict(torch.load(args.pixel, map_location=device)["model"])
             scorers["pixel"] = (PixelScorer(pix, device), os.path.dirname(args.pixel))
         # one untimed warm-up plan, so GPU start-up cost isn't counted in the first scenario
         from simfire_tools import rebuild
         _, ign0, _ = rebuild(int(data.land_id[rows[0]]))
-        for m in model_methods:
+        for m in scorers:
             cem_plan(scorers[m][0], start_obs(rows[0]), ign0, iters=1)
         jobs = [(r, missing(r, model_methods, done)) for r in rows]
         jobs = [j for j in jobs if j[1]]

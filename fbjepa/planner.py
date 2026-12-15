@@ -81,11 +81,13 @@ class SimScorer:
 # The cross-entropy method
 # --------------------------------------------------------------------------
 def cem_plan(scorer, start_obs, ignition, seed=0, pop=100, elites=10, iters=6,
-             patience=2, tol=1.0):
+             patience=2, tol=1.0, top_k=0):
     """Search for the layout with the smallest predicted burned area.
 
     Returns the best layout's mask (64, 64), its predicted score, the number of
-    layouts scored, and the time taken in seconds.
+    layouts scored, and the time taken in seconds. With top_k > 0 it also
+    returns the top_k best DIFFERENT layouts seen during the whole search
+    (for checking them with SimFire afterwards).
     """
     t0 = time.time()
     rng = torch.Generator().manual_seed(seed)
@@ -95,6 +97,7 @@ def cem_plan(scorer, start_obs, ignition, seed=0, pop=100, elites=10, iters=6,
     std = torch.full((SEGMENTS, 2), NEAR * 0.6)          # ...but spread across most of +-12
     probs = torch.full((SEGMENTS, 4), 0.25)              # all 4 directions equally likely
     best_score, best_mask, evals, stale = float("inf"), None, 0, 0
+    seen = {}                                            # layout bytes -> (score, mask), for top_k
 
     for it in range(iters):
         # 2. draw pop layouts from the recipe
@@ -105,6 +108,9 @@ def cem_plan(scorer, start_obs, ignition, seed=0, pop=100, elites=10, iters=6,
         masks = render(params, ignition)
         scores = scorer(masks)
         evals += pop
+        if top_k:
+            for i in torch.argsort(scores)[:top_k]:      # only this round's best can make the list
+                seen.setdefault(masks[i].numpy().tobytes(), (float(scores[i]), masks[i]))
 
         # 3. keep the elites and refit the recipe to them
         top = torch.argsort(scores)[:elites]             # lowest burned area first
@@ -121,6 +127,11 @@ def cem_plan(scorer, start_obs, ignition, seed=0, pop=100, elites=10, iters=6,
             stale += 1
             if stale >= patience:
                 break
+    if top_k:
+        ranked = [m for _, m in sorted(seen.values(), key=lambda t: t[0])]
+        # the plain planner's choice always goes first, so checking can never do worse than it
+        top = [best_mask] + [m for m in ranked if not torch.equal(m, best_mask)][:top_k - 1]
+        return best_mask, best_score, evals, time.time() - t0, top
     return best_mask, best_score, evals, time.time() - t0
 
 

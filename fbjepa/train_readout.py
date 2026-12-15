@@ -31,6 +31,7 @@ p.add_argument("--epochs", type=int, default=30)
 p.add_argument("--patience", type=int, default=5)
 p.add_argument("--batch", type=int, default=256)
 p.add_argument("--seed", type=int, default=0)
+p.add_argument("--split", default="train")   # training folders, e.g. train+train_agg
 p.add_argument("--limit", type=int, default=None)
 args = p.parse_args()
 
@@ -43,7 +44,7 @@ jepa = load_jepa(args.jepa, device)                  # frozen: eval() puts Batch
 for prm in jepa.parameters():
     prm.requires_grad = False
 
-train = FireData(args.data, "train", args.limit)
+train = FireData(args.data, args.split, args.limit)
 val = FireData(args.data, "val", args.limit and max(2, args.limit // 8))
 
 

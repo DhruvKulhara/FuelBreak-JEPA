@@ -18,7 +18,10 @@ from common import make_observation
 
 
 class FireData:
-    """All fires of one split (train, val or test), kept as compact arrays."""
+    """All fires of one split (train, val or test), kept as compact arrays.
+
+    split can join folders with "+", e.g. "train+train_agg" (see aggregate_data.py).
+    """
 
     def __init__(self, root, split, limit=None):
         packed = os.path.join(root, f"packed_{split}.npz")
@@ -43,10 +46,11 @@ class FireData:
 
     @staticmethod
     def _read_files(root, split, limit):
-        files = sorted(glob.glob(os.path.join(root, split, "landscape_*.npz")))
-        files = [f for f in files if ".tmp." not in f]          # skip half-written files
-        if limit:
-            files = files[:limit]                               # small slice for quick tests
+        files = []
+        for part in split.split("+"):                           # "train+train_agg" = both folders
+            found = sorted(glob.glob(os.path.join(root, part, "landscape_*.npz")))
+            found = [f for f in found if ".tmp." not in f]      # skip half-written files
+            files += found[:limit] if limit else found          # limit: small slice for quick tests
         if not files:
             raise FileNotFoundError(f"no landscape files in {root}/{split}")
         out = {k: [] for k in ["frames", "breaks", "burned", "land", "elevation",

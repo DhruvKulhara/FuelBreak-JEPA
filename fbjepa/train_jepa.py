@@ -36,6 +36,7 @@ p.add_argument("--roll", type=float, default=1.0)    # weight of the 6-step roll
 p.add_argument("--pair", type=float, default=1.0)    # weight of the counterfactual pair loss (0 = off)
 p.add_argument("--action", choices=["vector", "spatial"], default="vector")  # how the predictor sees the breaks
 p.add_argument("--aux", type=float, default=0.0)     # weight of a burned-area head trained WITH the JEPA (0 = off)
+p.add_argument("--split", default="train")   # training folders, e.g. train+train_agg
 p.add_argument("--limit", type=int, default=None)    # use only this many landscapes (testing)
 args = p.parse_args()
 
@@ -44,7 +45,7 @@ device = pick_device()
 os.makedirs(args.out, exist_ok=True)
 print("device:", device)
 
-train = FireData(args.data, "train", args.limit)
+train = FireData(args.data, args.split, args.limit)
 val = FireData(args.data, "val", args.limit and max(2, args.limit // 8))
 print(f"train fires: {len(train)}  val fires: {len(val)}")
 

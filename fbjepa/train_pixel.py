@@ -29,13 +29,14 @@ p.add_argument("--patience", type=int, default=4)
 p.add_argument("--max-hours", type=float, default=12.0)
 p.add_argument("--batch", type=int, default=32)      # 32 fires x 6 steps = 192 pictures per step
 p.add_argument("--lr", type=float, default=1e-3)
+p.add_argument("--split", default="train")   # training folders, e.g. train+train_agg
 p.add_argument("--limit", type=int, default=None)
 args = p.parse_args()
 
 set_seed(args.seed)
 device = pick_device()
 os.makedirs(args.out, exist_ok=True)
-train = FireData(args.data, "train", args.limit)
+train = FireData(args.data, args.split, args.limit)
 val = FireData(args.data, "val", args.limit and max(2, args.limit // 8))
 model = PixelWorldModel().to(device)
 opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)

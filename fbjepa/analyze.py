@@ -15,6 +15,11 @@ import pandas as pd
 from scipy.stats import wilcoxon
 
 df = pd.concat([pd.read_csv(f).fillna({"run": ""}) for f in sys.argv[1:]])
+# A run that was stopped and restarted can leave a second header line or a cut-off
+# row in the middle of a file. Turn number columns into numbers and drop such rows.
+for col in ["landscape_id", "burned", "no_break_burned", "reduction_pct", "plan_seconds"]:
+    df[col] = pd.to_numeric(df[col], errors="coerce")
+df = df.dropna(subset=["landscape_id", "burned", "reduction_pct"])
 df = df.drop_duplicates(["landscape_id", "method", "run"])
 rng = np.random.default_rng(0)
 

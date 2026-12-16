@@ -84,13 +84,14 @@ if __name__ == "__main__":
     p.add_argument("--n", type=int, default=4000)        # how many training landscapes to re-plan
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--folder", default="train_agg")      # where the new fires go, inside --data
     args = p.parse_args()
 
     files = sorted(f for f in glob.glob(os.path.join(args.data, "train", "landscape_*.npz"))
                    if ".tmp." not in f)
     rng = np.random.default_rng(args.seed)
     chosen = sorted(rng.choice(files, size=min(args.n, len(files)), replace=False))
-    out_dir = os.path.join(args.data, "train_agg")
+    out_dir = os.path.join(args.data, args.folder)
     os.makedirs(out_dir, exist_ok=True)
     jobs = [(f, out_dir, args.jepa, args.seed) for f in chosen]
 

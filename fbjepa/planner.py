@@ -44,6 +44,26 @@ class JepaScorer:
         return torch.cat(out).float().cpu()
 
 
+class EnsembleScorer:
+    """Average the predictions of several scorers (e.g. the JEPA trained with seeds 0, 1, 2).
+
+    Why: the planner searches for the layout with the LOWEST predicted burn, so it is drawn
+    to layouts where one model happens to be wrong in the optimistic direction ("fooling"
+    the model). Separately trained models make different mistakes, so a layout has to look
+    good to all of them at once to win. It costs one extra model run per member.
+    """
+
+    def __init__(self, scorers):
+        self.scorers = scorers
+
+    def start(self, start_obs):
+        for s in self.scorers:
+            s.start(start_obs)
+
+    def __call__(self, masks):
+        return torch.stack([s(masks) for s in self.scorers]).mean(0)   # average over members
+
+
 class PixelScorer:
     """Score layouts by predicting every cell of the fire 6 times (pixel-space baseline)."""
 

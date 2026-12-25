@@ -23,6 +23,7 @@ Results are appended one row at a time, so a stopped run continues where it left
 import argparse
 import csv
 import os
+import re
 import time
 import multiprocessing
 
@@ -32,14 +33,15 @@ import torch
 from common import pick_device
 from data import FireData
 from layouts import random_params, render, rule_of_thumb
-from planner import JepaScorer, PixelScorer, SimScorer, cem_plan
+from planner import EnsembleScorer, JepaScorer, PixelScorer, SimScorer, cem_plan
 
 p = argparse.ArgumentParser()
 p.add_argument("--data", default="../data")
 p.add_argument("--split", default="test")
 p.add_argument("--n", type=int, default=300)                 # number of test scenarios
 p.add_argument("--methods", default="none,random,rule,jepa")
-p.add_argument("--jepa", default=None)                       # path to JEPA best.pt (readout.pt beside it)
+p.add_argument("--jepa", default=None)                       # path to JEPA best.pt (readout.pt beside it);
+#                                                              several paths joined by commas = an ensemble
 p.add_argument("--pixel", default=None)                      # path to pixel model best.pt
 p.add_argument("--out", default="results/eval.csv")
 p.add_argument("--workers", type=int, default=1)             # only for none/random/rule/sim
@@ -47,6 +49,8 @@ p.add_argument("--pop", type=int, default=100)               # CEM settings, the
 p.add_argument("--elites", type=int, default=10)
 p.add_argument("--iters", type=int, default=6)
 p.add_argument("--check-k", type=int, default=10)            # layouts SimFire checks for *_check
+p.add_argument("--tag", default="")                          # extra label, e.g. k20, so analyze.py keeps
+#                                                              this setting apart from the default one
 p.add_argument("--device", default=None)                     # e.g. cpu, to time the JEPA on a CPU
 args = p.parse_args()
 
@@ -55,6 +59,14 @@ FIELDS = ["landscape_id", "method", "run", "burned", "no_break_burned", "reducti
 data = FireData(args.data, args.split)
 rows = list(range(min(args.n, data.n_landscapes)))          # the first n test landscapes
 methods = args.methods.split(",")
+
+
+def label(run):
+    """Put --tag before the seed: runs/jepa_r2_s0 + tag k20 -> runs/jepa_r2_k20_s0."""
+    if not args.tag:
+        return run
+    m = re.search(r"_s\d+$", run)
+    return run[:m.start()] + "_" + args.tag + m.group() if m else run + "_" + args.tag
 
 
 def start_obs(row):
@@ -149,15 +161,24 @@ if __name__ == "__main__":
         device = torch.device(args.device) if args.device else pick_device()
         scorers = {}
         if "jepa" in model_methods or "jepa_check" in model_methods:
-            jepa = load_jepa(args.jepa, device)
-            head = Readout().to(device).eval()
-            head.load_state_dict(torch.load(os.path.join(os.path.dirname(args.jepa), "readout.pt"),
-                                            map_location=device)["model"])
-            scorers["jepa"] = (JepaScorer(jepa, head, device), os.path.dirname(args.jepa))
+            members = []
+            for path in args.jepa.split(","):                # one model, or several for an ensemble
+                jepa = load_jepa(path, device)
+                head = Readout().to(device).eval()
+                head.load_state_dict(torch.load(os.path.join(os.path.dirname(path), "readout.pt"),
+                                                map_location=device)["model"])
+                members.append(JepaScorer(jepa, head, device))
+            run = os.path.dirname(args.jepa.split(",")[0])   # e.g. runs/jepa_r2_s0
+            if len(members) > 1:                             # runs/jepa_r2_s0 -> runs/jepa_r2_ens
+                run = re.sub(r"_s\d+$", "", run) + "_ens"
+                scorer = EnsembleScorer(members)
+            else:
+                scorer = members[0]
+            scorers["jepa"] = (scorer, label(run))
         if "pixel" in model_methods or "pixel_check" in model_methods:
             pix = PixelWorldModel().to(device).eval()
             pix.load_state_dict(torch.load(args.pixel, map_location=device)["model"])
-            scorers["pixel"] = (PixelScorer(pix, device), os.path.dirname(args.pixel))
+            scorers["pixel"] = (PixelScorer(pix, device), label(os.path.dirname(args.pixel)))
         # one untimed warm-up plan, so GPU start-up cost isn't counted in the first scenario
         from simfire_tools import rebuild
         _, ign0, _ = rebuild(int(data.land_id[rows[0]]))

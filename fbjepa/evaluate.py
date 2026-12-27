@@ -4,6 +4,7 @@ Methods (Research Plan, step 5):
   none     no fuel breaks
   random   random placement, same budget (drawn like the training data)
   rule     rule of thumb: two lines across the wind, just downwind of ignition
+  rule_hv  the same rule with horizontal/vertical lines only (diagonal lines leak in SimFire)
   jepa     CEM planner + JEPA world model + readout head   (our method)
   pixel    CEM planner + pixel-space world model           (H3 baseline)
   sim      CEM planner + SimFire itself                    (H2 ceiling and speed reference)
@@ -90,6 +91,9 @@ def run_methods(row, methods, scorers):
             mask = render(random_params(np.random.default_rng(lid)), ignition)[0]
         elif m == "rule":
             mask = render(rule_of_thumb(ignition, float(data.wind_dir[row])), ignition)[0]
+        elif m == "rule_hv":                                 # rule with straight lines only
+            mask = render(rule_of_thumb(ignition, float(data.wind_dir[row]), straight=True),
+                          ignition)[0]
         elif m.endswith("_check"):                           # model screens, SimFire checks the top few
             base = m[:-len("_check")]
             mask, pred, evals, _, top = cem_plan(scorers[base][0], obs0, ignition, seed=lid,

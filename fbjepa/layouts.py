@@ -44,14 +44,21 @@ def random_params(rng, n=1):
     return torch.from_numpy(np.concatenate([off, d], axis=-1))
 
 
-def rule_of_thumb(ignition, wind_direction, near=2, far=5):
+def rule_of_thumb(ignition, wind_direction, near=2, far=5, straight=False):
     """The rule-of-thumb baseline, fixed before any experiment:
 
     build two lines across the wind, just downwind of the ignition point,
     one `near` cells and one `far` cells away. Each line is two segments
     end to end (30 cells), centred on the downwind axis. "Across the wind"
     = the one of our 4 directions closest to perpendicular to the wind.
+
+    straight=True is the fairer version added later ("rule_hv"): SimFire lets fire
+    spread corner to corner, so a one-cell DIAGONAL line leaks. Here the wind is
+    first rounded to the nearest of 0/90/180/270 degrees, so the lines are always
+    horizontal or vertical. Same budget (4 segments of 15 cells).
     """
+    if straight:
+        wind_direction = round(wind_direction / 90) * 90 % 360
     vx, vy = downwind_vector(wind_direction)
     # |cosine| between each direction and the wind; the smallest is most perpendicular
     cos = [abs(dx * vx + dy * vy) / np.hypot(dx, dy) for dx, dy in DIRECTIONS]

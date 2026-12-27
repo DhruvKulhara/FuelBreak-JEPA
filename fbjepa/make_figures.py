@@ -126,7 +126,8 @@ def main():
             continue
         ax.errorbar(secs, m, yerr=[[m - lo], [hi - m]], fmt="o", ms=8, color=colour,
                     ecolor=colour, capsize=3, mec="white", mew=1.5)
-        ax.annotate(name, (secs, m), xytext=(8, -4), textcoords="offset points",
+        up = name.startswith("JEPA (")                # lift this one label off the pixel point below it
+        ax.annotate(name, (secs, m), xytext=(8, 6 if up else -4), textcoords="offset points",
                     fontsize=9, color=INK)
     ax.set_xscale("log")
     ax.set_xlim(0.08, 1000)                           # room for the simulator's label

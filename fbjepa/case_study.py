@@ -76,16 +76,25 @@ def fetch_dem():
     points = [[IGN_LON + dx / m_per_deg_lon, IGN_LAT - dy / m_per_deg_lat]  # minus: rows go south
               for dy in offsets for dx in offsets]
     values = []
-    for i in range(0, len(points), 500):                              # 500 points per request
-        geometry = {"points": points[i:i + 500], "spatialReference": {"wkid": 4326}}
+    for i in range(0, len(points), 250):                              # 250 points per request
+        geometry = {"points": points[i:i + 250], "spatialReference": {"wkid": 4326}}
         body = urllib.parse.urlencode({
             "geometry": json.dumps(geometry), "geometryType": "esriGeometryMultipoint",
             "returnFirstValueOnly": "true", "interpolation": "RSP_BilinearInterpolation",
             "f": "json"}).encode()
-        with urllib.request.urlopen(urllib.request.Request(USGS, data=body), timeout=120) as r:
-            reply = json.load(r)
-        if "samples" not in reply:
-            sys.exit(f"USGS elevation service answered without samples: {str(reply)[:300]}")
+        for attempt in range(6):                     # the USGS server sometimes times out (504):
+            try:                                     # wait and ask again, longer each time
+                with urllib.request.urlopen(urllib.request.Request(USGS, data=body),
+                                            timeout=120) as r:
+                    reply = json.load(r)
+                if "samples" in reply:
+                    break
+                print(f"  no samples in reply ({str(reply)[:120]}), retrying", flush=True)
+            except Exception as e:                   # timeouts, 5xx errors, dropped connections
+                print(f"  {e}, retrying in {10 * (attempt + 1)} s", flush=True)
+            time.sleep(10 * (attempt + 1))
+        else:
+            sys.exit("USGS elevation service kept failing; try again later")
         samples = sorted(reply["samples"], key=lambda s: s["locationId"])  # back in our order
         values += [float(s["value"]) for s in samples]
         print(f"elevation: {len(values)}/{len(points)} points", flush=True)

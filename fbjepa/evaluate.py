@@ -43,7 +43,7 @@ p.add_argument("--n", type=int, default=300)                 # number of test sc
 p.add_argument("--methods", default="none,random,rule,jepa")
 p.add_argument("--jepa", default=None)                       # path to JEPA best.pt (readout.pt beside it);
 #                                                              several paths joined by commas = an ensemble
-p.add_argument("--pixel", default=None)                      # path to pixel model best.pt
+p.add_argument("--pixel", default=None)                      # path to pixel model best.pt (commas = ensemble)
 p.add_argument("--out", default="results/eval.csv")
 p.add_argument("--workers", type=int, default=1)             # only for none/random/rule/sim
 p.add_argument("--pop", type=int, default=100)               # CEM settings, the same for every planner
@@ -180,9 +180,16 @@ if __name__ == "__main__":
                 scorer = members[0]
             scorers["jepa"] = (scorer, label(run))
         if "pixel" in model_methods or "pixel_check" in model_methods:
-            pix = PixelWorldModel().to(device).eval()
-            pix.load_state_dict(torch.load(args.pixel, map_location=device)["model"])
-            scorers["pixel"] = (PixelScorer(pix, device), label(os.path.dirname(args.pixel)))
+            members = []
+            for path in args.pixel.split(","):               # one model, or several for an ensemble
+                pix = PixelWorldModel().to(device).eval()
+                pix.load_state_dict(torch.load(path, map_location=device)["model"])
+                members.append(PixelScorer(pix, device))
+            run = os.path.dirname(args.pixel.split(",")[0])  # e.g. runs/pixel_agg_s0
+            if len(members) > 1:                             # runs/pixel_agg_s0 -> runs/pixel_agg_ens
+                run = re.sub(r"_s\d+$", "", run) + "_ens"
+            scorer = members[0] if len(members) == 1 else EnsembleScorer(members)
+            scorers["pixel"] = (scorer, label(run))
         # one untimed warm-up plan, so GPU start-up cost isn't counted in the first scenario
         from simfire_tools import rebuild
         _, ign0, _ = rebuild(int(data.land_id[rows[0]]))

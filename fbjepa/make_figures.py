@@ -30,14 +30,24 @@ INK, INK2 = "#191919", "#666666"             # text colours (never the series co
 TEST_METHODS = [
     ("none", "No breaks", BASE),
     ("random", "Random", BASE),
-    ("rule", "Rule of thumb", BASE),
-    ("pixel", "Pixel model", PIXEL),
+    ("rule_hv", "Rule of thumb", BASE),            # straight-line version (diagonal lines leak)
     ("jepa[r3]", "JEPA (ours)", JEPA),
-    ("pixel_check", "Pixel + SimFire check", PIXEL),
+    ("pixel[agg]", "Pixel model", PIXEL),          # retrained on the same fires as JEPA r3
     ("jepa_check[r3]", "JEPA + SimFire check", JEPA),
+    ("pixel_check[agg]", "Pixel + SimFire check", PIXEL),
     ("jepa_check[r3_ens_k20]", "JEPA ensemble + top-20 check", JEPA),
+    ("pixel_check[agg_ens_k20]", "Pixel ensemble + top-20 check", PIXEL),
     ("sim", "Simulator planner", SIM),
 ]
+# Where to put a label beside its point in the speed chart (points apart, text below/left
+# when two points sit close together): name -> (x offset, y offset, alignment)
+LABEL_POS = {
+    "JEPA (ours)": (0, -16, "center"),
+    "Pixel model": (8, -4, "left"),
+    "JEPA + SimFire check": (-8, -4, "right"),
+    "Pixel + SimFire check": (8, -12, "left"),
+    "JEPA ensemble + top-20 check": (-8, 6, "right"),
+}
 # The DAgger chart: model versions in order, and what each is called on the poster.
 ROUNDS = [("roll", "No aggregation"), ("rollagg", "Round 1"), ("r2", "Round 2"), ("r3", "Round 3")]
 
@@ -84,10 +94,10 @@ def main():
     os.makedirs("figures", exist_ok=True)
     test, val = load("results/eval_*.csv"), load("results/val_*.csv")
 
-    # The pixel planner's time was first measured while another job shared the GPU.
-    # If the solo re-timing exists (results/time_pixel.csv), use its time for pixel.
-    retime = load("results/time_pixel.csv")
-    pixel_secs = retime.loc[retime["method"] == "pixel[retime]", "plan_seconds"].mean() \
+    # The simulator planner was first timed while other jobs shared the CPU. If the solo
+    # re-timing exists (results/time_sim.csv), use its time for the simulator.
+    retime = load("results/time_sim.csv")
+    sim_secs = retime.loc[retime["method"] == "sim", "plan_seconds"].mean() \
         if len(retime) else np.nan
 
     stats = []                                        # (name, colour, mean, lo, hi, seconds)
@@ -98,8 +108,8 @@ def main():
             continue
         m, lo, hi = mean_ci(g["reduction_pct"], rng)
         secs = g["plan_seconds"].mean()
-        if key == "pixel" and not np.isnan(pixel_secs):
-            secs = pixel_secs
+        if key == "sim" and not np.isnan(sim_secs):
+            secs = sim_secs
         stats.append((name, colour, m, lo, hi, secs))
 
     # ---- 1: reduction on the test fires -------------------------------------------
@@ -126,9 +136,9 @@ def main():
             continue
         ax.errorbar(secs, m, yerr=[[m - lo], [hi - m]], fmt="o", ms=8, color=colour,
                     ecolor=colour, capsize=3, mec="white", mew=1.5)
-        up = name.startswith("JEPA (")                # lift this one label off the pixel point below it
-        ax.annotate(name, (secs, m), xytext=(8, 6 if up else -4), textcoords="offset points",
-                    fontsize=9, color=INK)
+        dx, dy, ha = LABEL_POS.get(name, (8, -4, "left"))   # nudge labels that would overlap
+        ax.annotate(name, (secs, m), xytext=(dx, dy), textcoords="offset points",
+                    fontsize=9, color=INK, ha=ha)
     ax.set_xscale("log")
     ax.set_xlim(0.08, 1000)                           # room for the simulator's label
     ax.set_xticks([0.1, 1, 10, 100], ["0.1", "1", "10", "100"])

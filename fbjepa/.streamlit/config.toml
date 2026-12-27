@@ -1,0 +1,9 @@
+# Settings for the demo (streamlit run demo_app.py)
+[browser]
+gatherUsageStats = false      # don't send usage statistics
+
+[server]
+address = "localhost"         # only this computer can open the demo
+
+[client]
+toolbarMode = "minimal"       # hide the developer menu

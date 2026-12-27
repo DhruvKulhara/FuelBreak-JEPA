@@ -22,6 +22,10 @@ fbjepa/              everything new: models, training, planner, baselines, evalu
   check_wind.py      checks which way SimFire's wind direction pushes the fire
   metrics.py         MAE, R², and within-landscape rank correlation
   smoke_test.sh      runs every piece once on a tiny slice
+  smooth_test.py     extra test: do the trained models still work on smooth hills?
+  demo_app.py        the interactive demo (step 9): draw breaks, compare with the planner
+  draw_breaks/       the drawing pad used by the demo (one HTML page)
+  make_demo_data.py  packs 12 test landscapes into demo_data.npz, so the demo doesn't need data/
 data/                train/ val/ test/ landscape_*.npz   (repo root, not on GitHub, too big)
 ```
 
@@ -52,6 +56,8 @@ Run every script from inside `fbjepa/`. They find the data with `--data ../data`
 **What is data aggregation (`aggregate_data.py`)?** The training fires only have *random* layouts, but the simulator planner wins with layouts that box in the ignition point, which random layouts almost never produce. A world model can't predict what it has never seen. So we let the current JEPA planner propose layouts for training landscapes, burn them in SimFire, save them as new training fires in `data/train_agg/`, and retrain with `--split train+train_agg`. This is the DAgger idea (Ross, Gordon & Bagnell, 2011). Only training landscapes are used, so validation and test stay untouched.
 
 **What is the ensemble (`--jepa a,b,c` in `evaluate.py`)?** CEM looks for the layout with the lowest *predicted* burn, so it is drawn to layouts where the model happens to be too optimistic. Models trained with different seeds make different mistakes. With several `best.pt` paths joined by commas, `EnsembleScorer` averages their predictions, so a layout must look good to all of them to win. It shows up in `analyze.py` as e.g. `jepa[r2_ens]`. `--tag k20` adds a label (e.g. for `--check-k 20`), so a different setting is never averaged together with the default one.
+
+**Are the hills realistic?** No, and we should say so. SimFire's "perlin" terrain samples its noise once per whole cell, so each cell's height is unrelated to its neighbour's (average neighbour correlation 0.003 over 160 landscapes; smooth hills are above 0.9). The training and test ground is random and rough, not hilly. The Smokehouse Creek case study uses real elevation instead. `smooth_test.py` checks the finished models, without retraining, on smooth twins of 100 test landscapes that differ only in the shape of the ground.
 
 **Why 7-frame sequences instead of le-wm's 4?** le-wm trains on windows of 3 history frames + 1 target. Our planner starts from minute 0 with no history at all, so the predictor must work with 1, 2, ... 6 frames of history. Training on the whole 7-frame fire with a causal mask teaches all of those at once (position t can only see 0…t).
 
@@ -84,6 +90,41 @@ bash smoke_test.sh ../data
 It prints `device: mps` when it is using the Mac's GPU. SimFire is not needed on the Mac. `plan_demo.py` then shows only model predictions, and `evaluate.py` (which needs SimFire) runs on the PC.
 
 The first full load of a split reads all 8,000 training files and saves `data/packed_train.npz`. After that, loading takes seconds.
+
+## The interactive demo (Mac or PC)
+
+You draw 4 fuel breaks, the JEPA predicts the burned area, and you compare with the planner and the rule of thumb. If SimFire is installed, a switch burns every layout in the real simulator.
+
+**Set up once on the Mac.** This uses Python 3.10, because SimFire needs it. `noise` is compiled on your computer, so if macOS offers to install the "command line developer tools", accept.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh      # installs uv; then open a new Terminal window
+cd FuelBreak-JEPA                                     # the repo folder
+uv venv --python 3.10 .venv-demo
+source .venv-demo/bin/activate
+uv pip install -r requirements-demo.txt               # the app and the JEPA
+CFLAGS="-std=gnu89" uv pip install simfire==2.0.1     # the simulator (optional)
+tar xzf ~/Downloads/fbj_mac.tar.gz                    # the trained models, from OneDrive
+```
+
+After the last line, `fbjepa/runs/jepa_r3_s0/best.pt` should exist. If the SimFire line fails, the demo still works and shows predictions only.
+
+**Run it:**
+
+```bash
+cd FuelBreak-JEPA && source .venv-demo/bin/activate
+cd fbjepa && streamlit run demo_app.py
+```
+
+It opens in the browser and needs no internet, so it also works at the fair. Stop it with Ctrl+C.
+
+**How it works**
+
+- **Landscapes:** the first 12 test landscapes, in order, not hand-picked. None were used in training.
+- **Why your drag snaps:** a break is always 15 cells, in one of 4 directions, starting within 12 cells of the ignition point. That is the planner's budget too, so the contest is fair, and the model has only ever seen breaks like these.
+- **No predicted fire picture:** the JEPA predicts a latent vector and the readout turns it into one number, the burned area. The orange fire maps come from SimFire.
+- **Model:** "All seeds averaged" is the 3-seed ensemble. "JEPA, then SimFire checks its top 20" is the ensemble + top-20 check from our test results.
+- **Planning time** is measured live on the computer running the demo, so it won't match the PC times on the poster.
 
 ## Training plan on the PC (Dec 23-30)
 

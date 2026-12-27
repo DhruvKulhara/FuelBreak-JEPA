@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!--
+  The drawing pad of the demo. Streamlit has no built-in way to draw on a map, so this
+  small page does it and sends the result back to demo_app.py.
+
+  A fuel break is always 15 cells long and runs in one of 4 directions, exactly like the
+  breaks in the training data. So we don't record a free-hand line: we "snap" the drag to
+  the nearest allowed break. Each break is stored as [ox, oy, d], the same three numbers
+  that layouts.py uses (start relative to the ignition point, and direction).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: "Source Sans Pro", sans-serif; font-size: 15px; }
+  canvas { display: block; border-radius: 6px; cursor: crosshair; touch-action: none; }
+  .bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid #8888;
+           border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="map" aria-label="Map. Drag to draw a fuel break."></canvas>
+<div class="bar">
+  <button id="undo">Undo</button><button id="clear">Clear</button><span id="count"></span>
+</div>
+<script>
+// Settings sent by demo_app.py (the same numbers as common.py)
+let cfg = null;
+let breaks = [];           // finished breaks, each [ox, oy, d]
+let press = null;          // map cell where the mouse went down, or null
+let preview = null;        // the break we would add if the mouse were released now
+const background = new Image();
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+
+// ---- talking to Streamlit: messages between this page and the app around it ----
+function send(type, data) {
+  window.parent.postMessage({ isStreamlitMessage: true, type: type, ...data }, "*");
+}
+function sendBreaks() {
+  send("streamlit:setComponentValue", { value: breaks, dataType: "json" });
+}
+window.addEventListener("message", (event) => {
+  if (event.data.type !== "streamlit:render") return;
+  cfg = event.data.args;                                  // map picture, ignition, wind, budget
+  if (event.data.theme) document.body.style.color = event.data.theme.textColor;
+  background.onload = redraw;
+  background.src = cfg.background;
+  resize();
+});
+
+function resize() {
+  if (!cfg) return;
+  const size = Math.min(document.body.clientWidth, 520);  // square map, at most 520 px
+  const sharp = window.devicePixelRatio || 1;             // Retina screens have 2 dots per px
+  canvas.style.width = canvas.style.height = size + "px";
+  canvas.width = canvas.height = size * sharp;
+  redraw();
+  send("streamlit:setFrameHeight", { height: size + 48 });
+}
+window.addEventListener("resize", resize);
+
+// ---- from a drag to an allowed break ----
+function cellAt(event) {                                  // mouse position -> map cell
+  const box = canvas.getBoundingClientRect();
+  return [(event.clientX - box.left) / box.width * cfg.grid - 0.5,
+          (event.clientY - box.top) / box.height * cfg.grid - 0.5];
+}
+function snap(from, to) {
+  const vx = to[0] - from[0], vy = to[1] - from[1];
+  const length = Math.hypot(vx, vy);
+  if (length < 1) return null;                            // a click, not a drag
+  // The best direction has the largest |cosine| with the drag
+  let d = 0, best = 0;
+  cfg.directions.forEach(([dx, dy], k) => {
+    const cos = (vx * dx + vy * dy) / (length * Math.hypot(dx, dy));
+    if (Math.abs(cos) > Math.abs(best)) { best = cos; d = k; }
+  });
+  const [dx, dy] = cfg.directions[d];
+  let x = Math.round(from[0]), y = Math.round(from[1]);
+  if (best < 0) {                                         // dragged backwards: the break ENDS here,
+    x -= (cfg.seg_len - 1) * dx;                          // so its start is 14 cells further back
+    y -= (cfg.seg_len - 1) * dy;
+  }
+  // The start must be within 12 cells of the ignition point, as in training
+  const limit = (v) => Math.max(-cfg.near, Math.min(cfg.near, v));
+  return [limit(x - cfg.ignition[0]), limit(y - cfg.ignition[1]), d];
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+  if (!cfg || breaks.length >= cfg.segments) return;      // budget used up
+  press = cellAt(event);
+  canvas.setPointerCapture(event.pointerId);              // keep following outside the map
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!press) return;
+  preview = snap(press, cellAt(event));
+  redraw();
+});
+canvas.addEventListener("pointerup", (event) => {
+  if (!press) return;
+  const made = snap(press, cellAt(event));
+  press = preview = null;
+  if (made) { breaks.push(made); sendBreaks(); }
+  redraw();
+});
+canvas.addEventListener("pointercancel", () => { press = preview = null; redraw(); });
+document.getElementById("undo").onclick = () => { breaks.pop(); sendBreaks(); redraw(); };
+document.getElementById("clear").onclick = () => { breaks = []; sendBreaks(); redraw(); };
+
+// ---- drawing ----
+function drawBreak([ox, oy, d], colour) {
+  const s = canvas.width / cfg.grid;                      // size of one cell in dots
+  const [dx, dy] = cfg.directions[d];
+  ctx.fillStyle = colour;
+  for (let k = 0; k < cfg.seg_len; k++) {
+    const x = cfg.ignition[0] + ox + k * dx, y = cfg.ignition[1] + oy + k * dy;
+    if (x === cfg.ignition[0] && y === cfg.ignition[1]) continue;  // never on the ignition cell
+    ctx.fillRect(x * s, y * s, s, s);                     // cells off the map simply don't show
+  }
+}
+function redraw() {
+  if (!cfg) return;
+  const s = canvas.width / cfg.grid;
+  ctx.imageSmoothingEnabled = false;                      // keep the cells square and crisp
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
+  breaks.forEach((b) => drawBreak(b, cfg.break_colour));
+  if (preview) drawBreak(preview, cfg.break_colour + "99");  // see-through while dragging
+  const left = cfg.segments - breaks.length;
+  document.getElementById("count").textContent =
+    left ? `${left} of ${cfg.segments} breaks left` : "All breaks placed";
+  document.getElementById("undo").disabled = document.getElementById("clear").disabled = !breaks.length;
+}
+send("streamlit:componentReady", { apiVersion: 1 });      // ask Streamlit for the settings
+</script>
+</body>
+</html>

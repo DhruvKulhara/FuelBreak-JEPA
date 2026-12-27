@@ -22,6 +22,9 @@ fbjepa/              everything new: models, training, planner, baselines, evalu
   check_wind.py      checks which way SimFire's wind direction pushes the fire
   metrics.py         MAE, R², and within-landscape rank correlation
   smoke_test.sh      runs every piece once on a tiny slice
+  demo_app.py        the interactive demo (step 9): draw breaks, compare with the planner
+  draw_breaks/       the drawing pad used by the demo (one HTML page)
+  make_demo_data.py  packs 12 test landscapes into demo_data.npz, so the demo doesn't need data/
 data/                train/ val/ test/ landscape_*.npz   (repo root, not on GitHub, too big)
 ```
 
@@ -84,6 +87,41 @@ bash smoke_test.sh ../data
 It prints `device: mps` when it is using the Mac's GPU. SimFire is not needed on the Mac. `plan_demo.py` then shows only model predictions, and `evaluate.py` (which needs SimFire) runs on the PC.
 
 The first full load of a split reads all 8,000 training files and saves `data/packed_train.npz`. After that, loading takes seconds.
+
+## The interactive demo (Mac or PC)
+
+You draw 4 fuel breaks, the JEPA predicts the burned area, and you compare with the planner and the rule of thumb. If SimFire is installed, a switch burns every layout in the real simulator.
+
+**Set up once on the Mac.** This uses Python 3.10, because SimFire needs it. `noise` is compiled on your computer, so if macOS offers to install the "command line developer tools", accept.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh      # installs uv; then open a new Terminal window
+cd FuelBreak-JEPA                                     # the repo folder
+uv venv --python 3.10 .venv-demo
+source .venv-demo/bin/activate
+uv pip install -r requirements-demo.txt               # the app and the JEPA
+CFLAGS="-std=gnu89" uv pip install simfire==2.0.1     # the simulator (optional)
+tar xzf ~/Downloads/fbj_mac.tar.gz                    # the trained models, from OneDrive
+```
+
+After the last line, `fbjepa/runs/jepa_r3_s0/best.pt` should exist. If the SimFire line fails, the demo still works and shows predictions only.
+
+**Run it:**
+
+```bash
+cd FuelBreak-JEPA && source .venv-demo/bin/activate
+cd fbjepa && streamlit run demo_app.py
+```
+
+It opens in the browser and needs no internet, so it also works at the fair. Stop it with Ctrl+C.
+
+**How it works**
+
+- **Landscapes:** the first 12 test landscapes, in order, not hand-picked. None were used in training.
+- **Why your drag snaps:** a break is always 15 cells, in one of 4 directions, starting within 12 cells of the ignition point. That is the planner's budget too, so the contest is fair, and the model has only ever seen breaks like these.
+- **No predicted fire picture:** the JEPA predicts a latent vector and the readout turns it into one number, the burned area. The orange fire maps come from SimFire.
+- **Model:** "All seeds averaged" is the 3-seed ensemble. "JEPA, then SimFire checks its top 20" is the ensemble + top-20 check from our test results.
+- **Planning time** is measured live on the computer running the demo, so it won't match the PC times on the poster.
 
 ## Training plan on the PC (Dec 23-30)
 

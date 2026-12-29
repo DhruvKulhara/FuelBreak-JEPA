@@ -71,3 +71,15 @@ def rule_of_thumb(ignition, wind_direction, near=2, far=5, straight=False):
         rows.append([cx - SEG_LEN * dx, cy - SEG_LEN * dy, d])
         rows.append([cx, cy, d])
     return torch.tensor([rows])                          # (1, 4, 3)
+
+
+def box(ignition_gap):
+    """A square of breaks around the ignition: the simplest use of our 4 segments.
+
+    ignition_gap = r: two horizontal and two vertical 15-cell segments, r cells above,
+    below, left and right of the ignition. For r up to 7 the sides meet at the corners,
+    so nothing can slip out diagonally. It uses no model, no search and no wind. It only
+    needs to know where the fire starts, which all our planners are also told.
+    """
+    r = ignition_gap
+    return torch.tensor([[[-r, -r, 0], [-r, r, 0], [-r, -r, 1], [r, -r, 1]]])  # (1, 4, 3)

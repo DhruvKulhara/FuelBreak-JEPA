@@ -5,6 +5,8 @@ Methods (Research Plan, step 5):
   random   random placement, same budget (drawn like the training data)
   rule     rule of thumb: two lines across the wind, just downwind of ignition
   rule_hv  the same rule with horizontal/vertical lines only (diagonal lines leak in SimFire)
+  box      a square of breaks 5 cells around the ignition (no model, no search)
+  boxes    burn 7 box sizes (1 to 7 cells) in SimFire and keep the best
   jepa     CEM planner + JEPA world model + readout head   (our method)
   pixel    CEM planner + pixel-space world model           (H3 baseline)
   sim      CEM planner + SimFire itself                    (H2 ceiling and speed reference)
@@ -33,7 +35,7 @@ import torch
 
 from common import pick_device
 from data import FireData
-from layouts import random_params, render, rule_of_thumb
+from layouts import box, random_params, render, rule_of_thumb
 from planner import EnsembleScorer, JepaScorer, PixelScorer, SimScorer, cem_plan
 
 p = argparse.ArgumentParser()
@@ -94,6 +96,11 @@ def run_methods(row, methods, scorers):
         elif m == "rule_hv":                                 # rule with straight lines only
             mask = render(rule_of_thumb(ignition, float(data.wind_dir[row]), straight=True),
                           ignition)[0]
+        elif m == "box":                                     # size 5 was picked on validation fires
+            mask = render(box(5), ignition)[0]
+        elif m == "boxes":
+            tries = [render(box(r), ignition)[0] for r in range(1, 8)]
+            mask = tries[int(np.argmin([burn(sim, t.numpy()) for t in tries]))]
         elif m.endswith("_check"):                           # model screens, SimFire checks the top few
             base = m[:-len("_check")]
             mask, pred, evals, _, top = cem_plan(scorers[base][0], obs0, ignition, seed=lid,

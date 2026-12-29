@@ -225,6 +225,7 @@ simfire_out/
 *.png
 *.npy
 data/
+data_robust/
 data_test/
 *.log
 sample.png
@@ -232,3 +233,6 @@ fbjepa/runs/
 fbjepa/results/
 *.pt
 fbjepa/figures/
+robust/runs/
+robust/results/
+__pycache__/

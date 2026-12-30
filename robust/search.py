@@ -58,7 +58,7 @@ def search(score, land, seed=0, pop=64, keep=8, rounds=1000, seconds=None, top=1
     for _ in range(rounds):
         order = np.argsort(vals)[:max(keep, top)]
         pool, vals = [pool[i] for i in order], vals[order]
-        if seconds and time.time() - t0 > seconds:
+        if seconds is not None and time.time() - t0 > seconds:
             break
         kids = []
         for _ in range(pop):

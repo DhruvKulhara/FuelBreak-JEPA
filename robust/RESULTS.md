@@ -21,3 +21,23 @@
 | pixel | 57.4% | 56.5 to 58.2 | 26,200 |
 
 Rank correlation on validation layouts: jepa 0.880, jepaval 0.965, pixel 0.966, direct 0.962.
+
+## Run 2, Dec 30, 2026 (validation)
+Retrained with 6,000 more landscapes of planner-chosen layouts (`r2`), one seed.
+
+60 landscapes, 5 seconds per plan: pixel 57.3%, jepaval 57.2%, direct 56.8%, simulator 54.6%, cross 47.8%, pure JEPA 32.9%.
+Planner-chosen data did not change pixel (57.4 before), and one seed cannot tell if the small gains for jepaval (56.3) and direct (55.5) are real.
+
+Planning time, first 30 of those landscapes:
+
+| Planner | Time | Burned area prevented | 95% CI |
+|---|---|---|---|
+| simulator, 64 fires | 1 s | 53.0% | 51.7 to 54.3 |
+| simulator, 64 fires | 5 s | 55.0% | 53.8 to 56.2 |
+| simulator, 64 fires | 20 s | 55.3% | 54.0 to 56.6 |
+| simulator, 64 fires | 60 s | 55.8% | 54.4 to 57.1 |
+| simulator, 256 fires | 121 s | 57.2% | 55.9 to 58.4 |
+| pixel | 1 s | 56.7% | 55.3 to 58.1 |
+| jepaval | 1 s | 57.1% | 55.9 to 58.3 |
+| jepaval | 20 s | 57.4% | 56.1 to 58.6 |
+| pixel | 20 s | 57.8% | 56.5 to 58.9 |

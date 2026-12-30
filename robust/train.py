@@ -100,6 +100,7 @@ if __name__ == "__main__":
     p.add_argument("--read-through", action="store_true")   # JEPA only: see loss_of
     p.add_argument("--split", default="train")           # e.g. train+planned
     p.add_argument("--out", default=None)
+    p.add_argument("--limit", type=int, default=None)    # use only this many training landscapes
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=60000)
     p.add_argument("--max-hours", type=float, default=3.0)
@@ -115,7 +116,7 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     size = {"c": args.width, "depth": args.depth}
     model = MODELS[args.model](**size).to(device)
-    train, val = Data(args.data, args.split), Data(args.data, "val")
+    train, val = Data(args.data, args.split, args.limit), Data(args.data, "val")
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     start_step, best, t0 = 0, -1.0, time.time()
     if os.path.exists(f"{out}/last.pt"):                 # resume after a crash

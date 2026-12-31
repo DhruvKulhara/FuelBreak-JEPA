@@ -13,7 +13,7 @@ import time
 import numpy as np
 
 from layouts import random_layout, rules
-from world import GRID, SEGMENTS, burn_chance, draw
+from world import GRID, SEGMENTS, burn_chance, burned_shares, draw
 
 
 def mutate(layout, rng):
@@ -43,6 +43,29 @@ class SimScorer:
 
     def __call__(self, masks):
         return np.array([burn_chance(self.tables, self.start, m).mean() for m in masks])
+
+
+class RaceScorer:
+    """A tougher simulator scorer: don't waste fires on layouts that already look bad.
+
+    Every new layout first burns `quick` fires. Only the best quarter burns the rest of the
+    planning fires; the others get an infinite score, so the search drops them.
+    """
+
+    def __init__(self, tables, start, quick=16):
+        self.tables, self.start, self.quick, self.first = tables, start, quick, True
+
+    def __call__(self, masks):
+        q = self.quick
+        if self.first or q >= len(self.start):           # the starting layouts all get every fire
+            self.first = False
+            return burned_shares(self.tables, self.start, masks).mean(1)
+        early = burned_shares(self.tables[:q], self.start[:q], masks)
+        go = np.argsort(early.mean(1))[:max(1, len(masks) // 4)]
+        late = burned_shares(self.tables[q:], self.start[q:], masks[go])
+        out = np.full(len(masks), np.inf)
+        out[go] = np.concatenate([early[go], late], 1).mean(1)
+        return out
 
 
 def search(score, land, seed=0, pop=64, keep=8, rounds=1000, seconds=None, top=1):

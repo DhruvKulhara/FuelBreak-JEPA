@@ -41,3 +41,25 @@ Planning time, first 30 of those landscapes:
 | jepaval | 1 s | 57.1% | 55.9 to 58.3 |
 | jepaval | 20 s | 57.4% | 56.1 to 58.6 |
 | pixel | 20 s | 57.8% | 56.5 to 58.9 |
+
+## Run 3, Dec 30, 2026 (validation)
+60 landscapes, 1 second per plan, 3 training seeds averaged (simulator: 5 seconds).
+
+| Method | Burned area prevented | 95% CI | Each seed |
+|---|---|---|---|
+| pixel | 56.8% | 55.9 to 57.6 | 56.7, 56.6, 57.0 |
+| jepaval | 56.6% | 55.8 to 57.4 | 56.7, 56.6, 56.6 |
+| direct | 56.4% | 55.6 to 57.2 | 56.4, 56.4, 56.4 |
+| simulator, 5 s | 54.6% | 53.7 to 55.6 | |
+| cross | 47.8% | 46.5 to 48.9 | |
+| pure JEPA | 43.7% | 42.4 to 44.9 | 39.1, 44.8, 47.1 |
+
+Small training sets (one seed, trained without planner-chosen layouts, 20,000 steps):
+
+| Training landscapes | pixel | jepaval | direct |
+|---|---|---|---|
+| 500 | 55.6% | 54.5% | 51.7% |
+| 2,000 | 56.5% | 55.9% | 54.8% |
+
+The JEPA has no small-data advantage over the pixel model. Both beat the direct model there.
+Pure JEPA seed 0 got 39.1% with 1 second but 32.9% with 5 seconds. Run 4 checks this on all seeds.

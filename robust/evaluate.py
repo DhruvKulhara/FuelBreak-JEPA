@@ -3,6 +3,8 @@
 Methods:
   random, cross, two_lines, grid_2x1   no search
   sim          the search, scored by the compiled simulator with --fires planning fires
+  race         a tougher simulator search: bad layouts are dropped after --quick fires,
+               and the group size (--pop, --keep) can be tuned on validation landscapes
   model        the search, scored by one or more trained models (commas = average of them)
   model_check  the same, then the simulator re-scores the model's 20 best layouts and picks one
 The search gets the same number of SECONDS for sim and model (--seconds). Making the
@@ -22,7 +24,7 @@ import torch
 
 import world as w
 from layouts import random_layout, rules
-from search import SimScorer, search
+from search import RaceScorer, SimScorer, search
 
 p = argparse.ArgumentParser()
 p.add_argument("--split", choices=["val", "test"], default="val")
@@ -30,6 +32,9 @@ p.add_argument("--n", type=int, default=100)
 p.add_argument("--methods", default="random,cross,two_lines,grid_2x1")
 p.add_argument("--model", default="")
 p.add_argument("--fires", type=int, default=64)          # planning fires (sim, check, no-breaks map)
+p.add_argument("--quick", type=int, default=16)          # race: fires before bad layouts are dropped
+p.add_argument("--pop", type=int, default=64)            # race: new layouts per round
+p.add_argument("--keep", type=int, default=8)            # race: parents per round
 p.add_argument("--seconds", type=float, default=5.0)
 p.add_argument("--name", default="")                     # label for the results table
 p.add_argument("--out", required=True)
@@ -75,6 +80,9 @@ def plan(method, land, scorer, args):
     if method == "sim":
         best, _, n = search(SimScorer(*fires), land, seconds=left())
         return best[0], time.time() - t0, n
+    if method == "race":
+        best, _, n = search(RaceScorer(*fires, args.quick), land, pop=args.pop, keep=args.keep, seconds=left(), rounds=10**6)
+        return best[0], time.time() - t0, n
     scorer.start(land, w.burn_chance(*fires, np.zeros((w.GRID, w.GRID), bool)))
     best, _, n = search(scorer, land, pop=256, keep=16, seconds=left(), top=20)
     if method == "model_check":
@@ -91,6 +99,7 @@ if __name__ == "__main__":
     land = w.make_landscape(w.SPLIT_START["val"] + SKIP - 1)
     fires = w.make_fires(land, 2, seed=0)
     w.burn_chance(*fires, np.zeros((w.GRID, w.GRID), bool))
+    w.burned_shares(*fires, np.zeros((2, w.GRID, w.GRID), bool))
     if scorer:
         scorer.start(land, np.zeros((w.GRID, w.GRID)))
         for _ in range(3):

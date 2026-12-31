@@ -43,6 +43,7 @@ simulator that uses every CPU core, and final scores from 256 fires no planner h
 | `run_first.sh` | fires, one seed of each model, first planning test (validation) |
 | `run_second.sh` | adds planner-chosen layouts, retrains, planning-time curve (validation) |
 | `run_third.sh` | seeds 1 and 2 of each model, small-data test (validation) |
+| `run_fourth.sh` | tunes a tougher simulator search (`race`), so the comparison is fair (validation) |
 | `run_final.sh` | the one-time test on 200 unseen landscapes; claims are in `FINAL_CLAIMS.md` |
 
 Results so far are in `RESULTS.md`.

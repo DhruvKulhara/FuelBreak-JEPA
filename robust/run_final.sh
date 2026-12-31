@@ -9,6 +9,7 @@ cd "$(dirname "$0")"
 for m in jepaval pixel direct jepa; do for s in 0 1 2; do
   [ -f runs/${m}_r2_s$s/finished ] || { echo "STOP: run_third.sh has to finish first."; exit 1; }
 done; done
+[ -f race_settings.txt ] || { echo "STOP: the tougher simulator search isn't settled yet. Send Claude the run 4 results first."; exit 1; }
 N=${N:-200} SLOW=${SLOW:-1}
 S() { python -c "print($1 * $SLOW)"; }
 python evaluate.py --split test --n $N --methods random,cross,two_lines,grid_2x1 --out results/final_rules.csv

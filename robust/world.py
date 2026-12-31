@@ -133,6 +133,23 @@ def burn_chance(tables, start, breaks):
     return out / n
 
 
+@njit(cache=True, parallel=True)
+def burned_shares(tables, start, masks):
+    """Burned share of every (layout, fire) pair: (L, n). Same fires as burn_chance, less waiting.
+
+    All pairs go into one list that the CPU cores share, so no core sits idle while the
+    longest fire of one layout finishes. Used by the tougher simulator search (`race`).
+    """
+    L, n = len(masks), len(start)
+    out = np.empty(L * n)
+    for j in prange(L * n):
+        i = j % n
+        b = masks[j // n].copy()
+        b[start[i, 1], start[i, 0]] = False
+        out[j] = (burn(tables[i], b, start[i, 0], start[i, 1]) >= 0).mean()
+    return out.reshape(L, n)
+
+
 def draw(layout):
     """(SEGMENTS, 3) whole numbers (x, y, d) -> (H, W) True/False map. d: 0 = right, 1 = down."""
     m = np.zeros((GRID, GRID), dtype=bool)

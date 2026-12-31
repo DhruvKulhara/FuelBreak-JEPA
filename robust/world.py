@@ -10,7 +10,12 @@ Changes from the old task:
   - a fuel break fully stops fire (SimFire setting ros_attenuation = False)
   - budget: 8 straight segments of 15 cells, horizontal or vertical, anywhere on the map
 The fire rules are still SimFire's. check_world.py compares the two cell by cell.
+
+FB_TASK=hard switches to the harder version: 16 segments and 4-hour fires. With 8 segments
+the simulator search is almost done after 1 second, so no faster planner can win by much.
 """
+import os
+
 import numpy as np
 from numba import njit, prange
 from scipy.ndimage import gaussian_filter
@@ -21,8 +26,9 @@ from simfire.world.rothermel import compute_rate_of_spread
 GRID = 64                # 64 x 64 cells
 CELL_FT = 100.0          # each 100 ft wide, so the map is about 1.2 miles across
 STEP_MIN = 0.5           # simulator time step, minutes
-STEPS = 240              # 240 steps = 2 hours
-SEGMENTS, SEG_LEN = 8, 15   # the fuel-break budget: at most 120 cells, 2.9% of the map
+HARD = os.environ.get("FB_TASK") == "hard"
+STEPS = 480 if HARD else 240                 # 240 steps = 2 hours
+SEGMENTS, SEG_LEN = 16 if HARD else 8, 15    # the budget: 8 segments = 120 cells, 2.9% of the map
 EDGE = 3                 # fires start at least 3 cells from the border
 WIND_SPEED_SD, WIND_DIR_SD = 2.0, 25.0  # how much each fire's wind differs from the usual wind
 FUELS = [presets.Chaparral, presets.TallGrass, presets.Brush,
@@ -141,7 +147,7 @@ def make_fires(land, n, seed):
 
 
 @njit(cache=True, parallel=True)
-def burn_chance(tables, start, breaks):
+def _burn_chance(tables, start, breaks, steps):
     """Share of the fires that burn each cell: an (H, W) map. Its mean is the layout's score.
 
     Fires are spread over all CPU cores (prange), so the simulator planner we compare
@@ -153,7 +159,7 @@ def burn_chance(tables, start, breaks):
         ix, iy = start[i, 0], start[i, 1]
         b = breaks.copy()
         b[iy, ix] = False                        # a fire that starts on a break still burns that cell
-        burned[i] = burn(tables[i], b, ix, iy) >= 0
+        burned[i] = burn(tables[i], b, ix, iy, steps) >= 0
     out = np.zeros(breaks.shape)
     for i in range(n):
         out += burned[i]
@@ -161,7 +167,7 @@ def burn_chance(tables, start, breaks):
 
 
 @njit(cache=True, parallel=True)
-def burned_shares(tables, start, masks):
+def _burned_shares(tables, start, masks, steps):
     """Burned share of every (layout, fire) pair: (L, n). Same fires as burn_chance, less waiting.
 
     All pairs go into one list that the CPU cores share, so no core sits idle while the
@@ -173,8 +179,17 @@ def burned_shares(tables, start, masks):
         i = j % n
         b = masks[j // n].copy()
         b[start[i, 1], start[i, 0]] = False
-        out[j] = (burn(tables[i], b, start[i, 0], start[i, 1]) >= 0).mean()
+        out[j] = (burn(tables[i], b, start[i, 0], start[i, 1], steps) >= 0).mean()
     return out.reshape(L, n)
+
+
+# numba saves compiled code on disk and would remember an old STEPS, so we hand it over each time
+def burn_chance(tables, start, breaks):
+    return _burn_chance(tables, start, breaks, STEPS)
+
+
+def burned_shares(tables, start, masks):
+    return _burned_shares(tables, start, masks, STEPS)
 
 
 def draw(layout):

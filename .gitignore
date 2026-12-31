@@ -236,3 +236,6 @@ fbjepa/figures/
 robust/runs/
 robust/results/
 __pycache__/
+data_hard/
+robust/runs_hard/
+robust/results_hard/

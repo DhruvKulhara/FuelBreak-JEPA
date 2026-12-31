@@ -33,7 +33,7 @@ def one_landscape(number):
     base = list(rules(land).values())
     for i in range(LAYOUTS - 4):
         p = base[i % len(base)].copy()
-        for _ in range([0, 1, 3, 8][i // len(base)]):    # untouched, then more and more changed
+        for _ in range([0, 1, 3, 8][i * 4 // (LAYOUTS - 4)]):    # untouched, then more and more changed
             p = mutate(p, rng)
         layouts.append(p)
     breaks = np.stack([draw(p) for p in layouts])

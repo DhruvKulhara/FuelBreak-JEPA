@@ -1,7 +1,7 @@
 """evaluate.py - every method plans breaks for new landscapes; fresh fires decide who is best.
 
 Methods:
-  random, cross, two_lines, grid_2x1   no search
+  random, and the rules in layouts.py  no search
   sim          the search, scored by the compiled simulator with --fires planning fires
   race         a tougher simulator search: bad layouts are dropped after --quick fires,
                and the group size (--pop, --keep) can be tuned on validation landscapes
@@ -74,7 +74,7 @@ def plan(method, land, scorer, args):
     t0 = time.time()
     if method == "random":
         return random_layout(np.random.default_rng([land["number"], 5])), time.time() - t0, 0
-    if method in ("cross", "two_lines", "grid_2x1"):
+    if method in rules(land):
         return rules(land)[method], time.time() - t0, 0
     fires = w.make_fires(land, args.fires, seed=3)
     left = lambda: max(0.0, args.seconds - (time.time() - t0))

@@ -27,6 +27,15 @@ EDGE = 3                 # fires start at least 3 cells from the border
 WIND_SPEED_SD, WIND_DIR_SD = 2.0, 25.0  # how much each fire's wind differs from the usual wind
 FUELS = [presets.Chaparral, presets.TallGrass, presets.Brush,
          presets.TimberLitterUnderstory, presets.ShortGrass]
+# all 13 standard fuel types, for real maps (number 0 can't burn: water, roads, bare rock, fields)
+FUELS13 = [presets.NBBarren, presets.ShortGrass, presets.GrassTimberShrubOverstory, presets.TallGrass,
+           presets.Chaparral, presets.Brush, presets.DormantBrushHardwoodSlash, presets.SouthernRough,
+           presets.ClosedShortNeedleTimberLitter, presets.HardwoodLongNeedlePineTimber,
+           presets.TimberLitterUnderstory, presets.LightLoggingSlash, presets.MediumLoggingSlash,
+           presets.HeavyLoggingSlash]
+# The models only know the 5 types above, so they are shown the one that burns at the closest
+# speed (flat ground, 7% moisture, 7.5 mph wind). The simulator always burns the true type.
+CLOSEST = np.array([3, 4, 2, 1, 0, 2, 4, 4, 3, 3, 3, 3, 2, 2])
 # the 8 neighbours, as (dx, dy)
 DX = np.array([1, 1, 0, -1, -1, -1, 0, 1])
 DY = np.array([0, 1, 1, 1, 0, -1, -1, -1])
@@ -51,6 +60,14 @@ def make_landscape(number):
             "wind_dir": rng.uniform(0, 360)}                          # degrees
 
 
+def real_land(row, number):
+    """A landscape from make_real.py's file: true fuels for the simulator, closest ones for the models."""
+    fuel13 = np.asarray(row["fuel13"], int)
+    return {"number": 3_000_000 + number, "height": np.asarray(row["height"], np.float64),
+            "fuel": CLOSEST[fuel13], "fuel13": fuel13,
+            **{k: float(row[k]) for k in ("moisture", "wind_speed", "wind_dir")}}
+
+
 def speed_table(land, wind_speed, wind_dir):
     """Feet the fire advances per step INTO each cell from each of 8 directions: (8, H, W)."""
     ys, xs = (a.ravel() for a in np.mgrid[0:GRID, 0:GRID])
@@ -59,14 +76,19 @@ def speed_table(land, wind_speed, wind_dir):
     # slopes exactly as SimFire computes them
     gy, gx = np.gradient(land["height"], CELL_FT)
     slope, slope_dir = np.sqrt(gx**2 + gy**2), np.arctan2(gy, gx + 0.000001)
-    kinds = np.array([[f.w_0, f.delta, f.M_x, f.sigma] for f in FUELS])[land["fuel"].ravel()]
+    real = "fuel13" in land
+    kinds = np.array([[f.w_0, f.delta, f.M_x, f.sigma] for f in (FUELS13 if real else FUELS)])
+    kinds = kinds[land["fuel13" if real else "fuel"].ravel()]
     p = FuelParticle()
     rest = [f32(kinds[:, i]) for i in range(4)] + [full(v) for v in (
         p.h, p.S_T, p.S_e, p.p_p, land["moisture"], wind_speed * 88, wind_dir)]   # mph -> ft/min
     rest += [f32(slope.ravel()), f32(slope_dir.ravel())]
-    return STEP_MIN * np.stack([
+    speed = STEP_MIN * np.stack([
         compute_rate_of_spread(f32(xs - dx), f32(ys - dy), f32(xs), f32(ys), *rest)
         .reshape(GRID, GRID) for dx, dy in zip(DX, DY)])
+    if real:
+        speed[:, land["fuel13"] == 0] = 0.0      # fire never enters ground that can't burn
+    return speed
 
 
 @njit(cache=True)
@@ -108,6 +130,11 @@ def make_fires(land, n, seed):
     """n possible fires: speed tables (n, 8, H, W) and starting cells (n, 2) as (x, y)."""
     rng = np.random.default_rng([land["number"], seed])
     start = rng.integers(EDGE, GRID - EDGE, size=(n, 2))
+    if "fuel13" in land:                         # real maps: a fire can't start where nothing burns
+        ok = land["fuel13"][EDGE:GRID - EDGE, EDGE:GRID - EDGE]
+        ys, xs = np.nonzero(ok)
+        pick = rng.integers(len(xs), size=n)
+        start = np.stack([xs[pick], ys[pick]], 1) + EDGE
     tables = [speed_table(land, max(1.0, land["wind_speed"] + rng.normal(0, WIND_SPEED_SD)),
                           land["wind_dir"] + rng.normal(0, WIND_DIR_SD)) for _ in range(n)]
     return np.stack(tables).astype(np.float32), start

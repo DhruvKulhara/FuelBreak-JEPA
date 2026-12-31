@@ -1,6 +1,6 @@
 """check_world.py - do our fires match the real SimFire package, cell for cell?
 
-Usage: python check_world.py --n 12     (new landscapes, each with and without breaks)
+Usage: python check_world.py --n 12     (new landscapes, each with and without breaks; add --real for real maps)
 """
 import argparse
 import logging
@@ -18,9 +18,17 @@ def job(number):
     from simfire.utils.config import Config
     from layouts import random_layout
     import world as w
-    land = w.make_landscape(number)
-    rng = np.random.default_rng(number)
+    if number < 0:                                                      # -1, -2, ...: real maps
+        real = np.load("real_maps.npz")
+        land = w.real_land({k: v[-number - 1] for k, v in real.items()}, -number - 1)
+        kinds, types = w.FUELS13, land["fuel13"]
+    else:
+        land = w.make_landscape(number)
+        kinds, types = w.FUELS, land["fuel"]
+    rng = np.random.default_rng(abs(number))
     ix, iy = (int(v) for v in rng.integers(w.EDGE, w.GRID - w.EDGE, 2))
+    while number < 0 and types[iy, ix] == 0:                            # real maps: start where it can burn
+        ix, iy = (int(v) for v in rng.integers(w.EDGE, w.GRID - w.EDGE, 2))
     cfg = Config(config_dict={
         "area": {"screen_size": [w.GRID, w.GRID], "pixel_scale": w.CELL_FT},
         "display": {"fire_size": 2, "control_line_size": 2, "agent_size": 4},
@@ -42,7 +50,7 @@ def job(number):
     fuel = np.empty((w.GRID, w.GRID, 1), dtype=object)                  # our fuel patches
     for y in range(w.GRID):
         for x in range(w.GRID):
-            fuel[y, x, 0] = w.FUELS[land["fuel"][y, x]]
+            fuel[y, x, 0] = kinds[types[y, x]]
     cfg.terrain.fuel_layer.data = fuel
     sim = FireSimulation(cfg)
     table = w.speed_table(land, land["wind_speed"], land["wind_dir"])
@@ -65,9 +73,10 @@ def job(number):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--n", type=int, default=12)
+    p.add_argument("--real", action="store_true")                       # real maps instead
     p.add_argument("--workers", type=int, default=4)
     args = p.parse_args()
     with get_context("spawn").Pool(args.workers) as pool:
-        res = np.array(pool.map(job, range(5_000_000, 5_000_000 + args.n), chunksize=1))
+        res = np.array(pool.map(job, range(-args.n, 0) if args.real else range(5_000_000, 5_000_000 + args.n), chunksize=1))
     print(f"{args.n} landscapes x 2 layouts x 4 times: {res[:, 0].sum()} cells differ "
           f"(SimFire burned {res[:, 1].sum()} cells in total)")

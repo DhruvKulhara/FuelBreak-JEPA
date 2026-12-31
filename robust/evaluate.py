@@ -28,6 +28,7 @@ from search import RaceScorer, SimScorer, search
 
 p = argparse.ArgumentParser()
 p.add_argument("--split", choices=["val", "test"], default="val")
+p.add_argument("--real", action="store_true")            # the real maps in real_maps.npz instead
 p.add_argument("--n", type=int, default=100)
 p.add_argument("--methods", default="random,cross,two_lines,grid_2x1")
 p.add_argument("--model", default="")
@@ -113,12 +114,13 @@ if __name__ == "__main__":
         if not done:
             out.writerow(["landscape", "method", "none_burned", "burned", "reduction_pct", "plan_seconds", "layouts"])
         offset = SKIP if args.split == "val" else 0
-        for i in range(args.n):
-            number = w.SPLIT_START[args.split] + offset + i
+        real = dict(np.load("real_maps.npz")) if args.real else None
+        for i in range(min(args.n, len(real["height"])) if real else args.n):
+            number = 3_000_000 + i if real else w.SPLIT_START[args.split] + offset + i
             todo = [m for m in args.methods.split(",") if (number, m + args.name) not in done]
             if not todo:
                 continue
-            land = w.make_landscape(number)
+            land = w.real_land({k: v[i] for k, v in real.items()}, i) if real else w.make_landscape(number)
             new = w.make_fires(land, 256, seed=4)        # the fires that decide, unseen by planners
             none = w.burn_chance(*new, np.zeros((w.GRID, w.GRID), bool)).mean()
             for m in todo:

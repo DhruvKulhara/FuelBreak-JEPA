@@ -63,3 +63,20 @@ Small training sets (one seed, trained without planner-chosen layouts, 20,000 st
 
 The JEPA has no small-data advantage over the pixel model. Both beat the direct model there.
 Pure JEPA seed 0 got 39.1% with 1 second but 32.9% with 5 seconds. Run 4 checks this on all seeds.
+
+## Run 4, Dec 31, 2026 (validation): a tougher simulator search
+60 landscapes. `race` drops bad layouts after a few fires. Best settings per time limit:
+
+| Planner | Time | Burned area prevented | Difference to jepaval, 95% CI |
+|---|---|---|---|
+| old simulator search | 1 s | 53.1% | -3.5 (-4.3 to -2.8) |
+| old simulator search | 5 s | 54.5% | -2.2 (-2.7 to -1.5) |
+| race, 128 fires | 1 s | 55.3% | -1.3 (-1.8 to -0.8) |
+| race, 128 fires | 5 s | 56.0% | -0.6 (-1.1 to -0.2), p = 0.12 after Holm |
+| race, 256 fires | 120 s | 57.0% | +0.4 (-0.2 to 1.0) |
+| jepaval, 3 seeds | 1 s | 56.6% | |
+| pixel, 3 seeds | 1 s | 56.8% | +0.1 (-0.2 to 0.5) |
+
+The tougher search closes more than half of the gap at 1 second. The models still lead there.
+Pure JEPA, 3 seeds: 43.7% with 1 second but 37.0% with 5 seconds. More search makes it worse,
+which fits a search that finds layouts the model wrongly thinks are good.

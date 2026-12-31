@@ -44,7 +44,7 @@ simulator that uses every CPU core, and final scores from 256 fires no planner h
 | `run_second.sh` | adds planner-chosen layouts, retrains, planning-time curve (validation) |
 | `run_third.sh` | seeds 1 and 2 of each model, small-data test (validation) |
 | `run_fourth.sh` | tunes a tougher simulator search (`race`), so the comparison is fair (validation) |
-| `run_final.sh` | the one-time test on 200 unseen landscapes; claims are in `FINAL_CLAIMS.md` |
 | `run_real.sh` | the same models on 60 real landscapes from `make_real.py` (real fuel and elevation, made-up weather) |
+| `run_final.sh` | the one-time test on 200 unseen landscapes; claims are in `FINAL_CLAIMS.md` |
 
 Results so far are in `RESULTS.md`.

@@ -1,7 +1,8 @@
 #!/bin/bash
 # run_real.sh - the same trained models on 60 REAL landscapes (12 US regions, see make_real.py).
 # The models have only ever seen made-up land, so this asks: does what they learned carry over?
-# Usage (after run_final.sh):   bash run_real.sh
+# These 60 are PRACTICE landscapes: we may retrain because of them, so it runs before run_final.sh.
+# Usage:   bash run_real.sh
 # If it stops for any reason, run the same command again: finished parts are skipped.
 set -eo pipefail
 cd "$(dirname "$0")"

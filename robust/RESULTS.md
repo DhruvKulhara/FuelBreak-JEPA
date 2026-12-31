@@ -80,3 +80,20 @@ Pure JEPA seed 0 got 39.1% with 1 second but 32.9% with 5 seconds. Run 4 checks 
 The tougher search closes more than half of the gap at 1 second. The models still lead there.
 Pure JEPA, 3 seeds: 43.7% with 1 second but 37.0% with 5 seconds. More search makes it worse,
 which fits a search that finds layouts the model wrongly thinks are good.
+
+## Real landscapes, Dec 31, 2026 (practice set, 8 breaks, 2-hour fires)
+60 LANDFIRE patches, 12 regions. The models were trained only on made-up landscapes; 3 seeds averaged.
+
+| Planner | Time | Burned area prevented | Difference to jepaval, 95% CI |
+|---|---|---|---|
+| two lines (best rule) | 0 s | 51.3% | -6.7 (-8.7 to -4.9) |
+| pure JEPA | 1 s | 42.2% | -15.9 (-17.7 to -14.0) |
+| direct | 1 s | 57.2% | -0.8 (-1.5 to -0.2), p = 0.055 after Holm |
+| race | 1 s | 57.9% | -0.2 (-0.9 to 0.5) |
+| jepaval | 1 s | 58.0% | |
+| pixel | 1 s | 58.1% | +0.1 (-0.3 to 0.5) |
+| race | 5 s | 58.6% | +0.6 (-0.1 to 1.3) |
+| race | 120 s | 60.2% | +2.2 (1.5 to 2.9) |
+
+The models carry over to real ground without retraining and beat every simple rule, but on real maps they
+only tie the 1-second simulator search, and the 2-minute search is clearly better.

@@ -1,24 +1,23 @@
 # FuelBreak-JEPA
 
-**Where should we clear strips of land so that wildfires burn less?** We train neural networks to plan
-these *fuel breaks*, and test whether they can plan as well as a fire simulator in much less time.
+**Where should we clear strips of land so that wildfires burn less?** This project trains neural
+networks to plan these *fuel breaks*, and tests whether they can plan as well as a fire simulator in much less time.
 
-This is a high school research project by Dhruv Kulhara and a teammate, made for the Fort Worth Regional
-Science and Engineering Fair (March 2027). **It is still in progress: the results below are early, and the
+This is a high school research project for the Fort Worth Regional Science and Engineering Fair (March 2027). **It is still in progress: the results below are early, and the
 final test has not been run yet.**
 
 ![Fuel maps of 12 real places used for testing](docs/real_landscapes.png)
-*Real fuel maps from LANDFIRE, one place from each of our 12 practice regions. Each is about 1.2 miles wide.*
+*Real fuel maps from LANDFIRE, one place from each of the 12 practice regions. Each is about 1.2 miles wide.*
 
 ## How it works
 
-1. **Simulate.** We burn many possible fires on a landscape, each with its own starting point and wind.
-   Our compiled simulator follows [SimFire](https://github.com/mitrefireline/simfire) (Rothermel fire spread)
-   and matched it on every cell in our checks.
+1. **Simulate.** Many possible fires are burned on a landscape, each with its own starting point and wind.
+   The compiled simulator follows [SimFire](https://github.com/mitrefireline/simfire) (Rothermel fire spread)
+   and matched it on every cell in every check.
 2. **Learn.** A network looks at the land and a layout of fuel breaks and predicts how much will burn, in one
-   step and without simulating. We compare a JEPA (it predicts a compressed summary of the outcome), a pixel
+   step and without simulating. Three networks are compared: a JEPA (it predicts a compressed summary of the outcome), a pixel
    model (it predicts the whole burn map) and a direct model (it predicts only the burned area).
-3. **Plan.** A search tries thousands of layouts and keeps improving the best ones. We run it with each network
+3. **Plan.** A search tries thousands of layouts and keeps improving the best ones. It runs with each network
    and with the simulator, for the same number of seconds.
 4. **Score.** The chosen layout is tested on 256 new fires. The score is the percent of burned area prevented.
 
@@ -34,7 +33,7 @@ JEPA and pixel numbers are averages over 3 training runs, trained only on genera
 | Simulator search | 72.8 | 75.0 | 76.2 | 74.0 | 76.5 | 77.8 |
 
 - On generated land, the JEPA with 5 seconds does about as well as the simulator search with 60 seconds.
-- On real land, the simulator search is better once it has 5 seconds. We are now training on real land too.
+- On real land, the simulator search is better once it has 5 seconds. Training on real land is the current step.
 - The JEPA does not beat the simpler pixel model, and a JEPA trained without burned area does much worse.
 - The best rule of thumb, with no search, prevents 63.5% on generated land and 67.2% on real land.
 
@@ -46,10 +45,10 @@ Every run is logged in [robust/RESULTS.md](robust/RESULTS.md), including the one
 |---|---|
 | [`robust/`](robust) | **The current version.** The fire's starting point is unknown, as it is when real fuel breaks are built |
 | [`fbjepa/`](fbjepa) | The first version, used for the science fair, where the planner knows where the fire starts |
-| [`pilot/`](pilot) | Small experiments that showed why we had to change the problem |
+| [`pilot/`](pilot) | Small experiments that showed why the problem had to change |
 
-We changed the problem because of a flaw we found in the first version: when the planner knows where the fire
-starts, a plain box of breaks around that point (77.9%) nearly matches our best AI method (79.9%).
+The problem changed because of a flaw found in the first version: when the planner knows where the fire
+starts, a plain box of breaks around that point (77.9%) nearly matches the best AI method (79.9%).
 
 ## Running it
 
@@ -64,7 +63,7 @@ use this to plan real fuel breaks.
 
 ## Use of AI
 
-An AI coding assistant (Claude) wrote much of the code under our direction, which is why it appears in the
+An AI coding assistant (Claude) wrote much of the code under student direction, which is why it appears in the
 commit history.
 
 ## Main sources

@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from scipy.stats import spearmanr
 
 from models import MODELS, make_inputs
+from world import TRUE_TYPE
 
 FIRES = 64
 
@@ -34,23 +35,27 @@ def pick_device():
 class Data:
     """All landscapes of one or more folders in memory; batches are built on the GPU."""
 
-    def __init__(self, root, split, limit=None):
+    def __init__(self, root, split, limit=None, kinds=5):
+        self.kinds = kinds
         files = [f for s in split.split("+") for f in sorted(glob.glob(f"{root}/{s}/*.npz")) if ".tmp" not in f]
         if not files:
             raise SystemExit(f"no data in {root}/{split}: run make_data.py first")
         parts = [dict(np.load(f)) for f in files]
+        if kinds == 14:                                  # older files only have our 5 types
+            for p in parts:
+                p["fuel"] = p.get("fuel13", TRUE_TYPE[p["fuel"]].astype(np.uint8))
         for k in ("height", "fuel", "weather", "context", "breaks", "maps"):
-            setattr(self, k, torch.from_numpy(np.concatenate([p[k] for p in parts])[:limit]))
+            setattr(self, k, torch.from_numpy(np.concatenate([p.pop(k) for p in parts])[:limit]))
         self.L, self.M = self.maps.shape[:2]             # landscapes, layouts per landscape
 
     def batch(self, land, layout, device, flip=False):
         d = lambda t: t.to(device, non_blocking=True)
         context, landscape = make_inputs(d(self.context[land]).float() / FIRES, d(self.height[land]),
-                                         d(self.fuel[land]), d(self.weather[land]))
+                                         d(self.fuel[land]), d(self.weather[land]), self.kinds)
         breaks = d(self.breaks[land, layout])[:, None].float()
         target = d(self.maps[land, layout])[:, None].float() / FIRES
         if flip:                                         # mirrored landscapes are free extra data
-            for dim, wind in ((3, 7), (2, 8)):           # left-right flips wind x, up-down flips wind y
+            for dim, wind in ((3, self.kinds + 2), (2, self.kinds + 3)):           # left-right flips wind x, up-down flips wind y
                 if torch.rand(()) < 0.5:
                     context, landscape, breaks, target = (t.flip(dim) for t in (context, landscape, breaks, target))
                     landscape[:, wind] *= -1
@@ -99,6 +104,7 @@ if __name__ == "__main__":
     p.add_argument("--data", default="../data_robust")
     p.add_argument("--read-through", action="store_true")   # JEPA only: see loss_of
     p.add_argument("--split", default="train")           # e.g. train+planned
+    p.add_argument("--val", default="val")               # e.g. val+real_val
     p.add_argument("--out", default=None)
     p.add_argument("--limit", type=int, default=None)    # use only this many training landscapes
     p.add_argument("--seed", type=int, default=0)
@@ -109,14 +115,15 @@ if __name__ == "__main__":
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--width", type=int, default=128)
     p.add_argument("--depth", type=int, default=4)
+    p.add_argument("--kinds", type=int, default=5, choices=[5, 14])   # 14 = all standard fuel types
     args = p.parse_args()
     torch.manual_seed(args.seed)
     device = pick_device()
     out = args.out or f"runs/{args.model}_s{args.seed}"
     os.makedirs(out, exist_ok=True)
-    size = {"c": args.width, "depth": args.depth}
+    size = {"c": args.width, "depth": args.depth, "kinds": args.kinds}
     model = MODELS[args.model](**size).to(device)
-    train, val = Data(args.data, args.split, args.limit), Data(args.data, "val")
+    train, val = Data(args.data, args.split, args.limit, args.kinds), Data(args.data, args.val, kinds=args.kinds)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     start_step, best, t0 = 0, -1.0, time.time()
     if os.path.exists(f"{out}/last.pt"):                 # resume after a crash

@@ -2,7 +2,7 @@
 
 All three see the same things:
   context  burn chance of each cell with no breaks (1 channel)
-  land     height, 5 fuel types, moisture, usual wind (9 channels)
+  land     height, fuel types, moisture, usual wind (9 channels, or 18 with all standard fuels)
   breaks   the layout (1 channel)
 One pass answers "what happens on average over all possible fires?", which costs the
 simulator 64 or more fires per layout.
@@ -19,18 +19,21 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-LAND_CH = 9
+REST = 4                 # height, moisture and two wind numbers; the fuel types come on top
 
 
-def make_inputs(context, height, fuel, weather):
-    """Compact saved data -> context (B, 1, 64, 64) and land (B, 9, 64, 64)."""
+def make_inputs(context, height, fuel, weather, kinds=5):
+    """Compact saved data -> context (B, 1, 64, 64) and land (B, kinds + 4, 64, 64).
+
+    kinds = 5: our own fuel types. kinds = 14: the 13 standard types + "can't burn" (real maps).
+    """
     B = len(height)
     hgt = (height - height.mean((1, 2), keepdim=True))[:, None] / 300.0
-    kinds = F.one_hot(fuel.long(), 5).permute(0, 3, 1, 2).float()
+    fuels = F.one_hot(fuel.long(), kinds).permute(0, 3, 1, 2).float()
     ang = torch.deg2rad(weather[:, 2])
     flat = torch.stack([(weather[:, 0] - 0.07) / 0.03, weather[:, 1] / 12 * torch.sin(ang),
                         -weather[:, 1] / 12 * torch.cos(ang)], 1)
-    return context[:, None], torch.cat([hgt, kinds, flat[:, :, None, None].expand(B, 3, 64, 64)], 1)
+    return context[:, None], torch.cat([hgt, fuels, flat[:, :, None, None].expand(B, 3, 64, 64)], 1)
 
 
 class Res(nn.Module):
@@ -89,10 +92,11 @@ def sigreg(z, num_proj=256, knots=17):
 
 
 class Jepa(nn.Module):
-    def __init__(self, c=128, zdim=32, depth=4):
+    def __init__(self, c=128, zdim=32, depth=4, kinds=5):
         super().__init__()
+        self.kinds = kinds
         self.encoder = nn.Sequential(Down(1, c), nn.GroupNorm(8, c), nn.GELU(), nn.Conv2d(c, zdim, 1))
-        self.action = Down(LAND_CH + 1, c)               # landscape + breaks
+        self.action = Down(kinds + REST + 1, c)               # landscape + breaks
         self.lift = nn.Conv2d(zdim, c, 1)
         self.mix = Mixer(c, depth)
         self.out = nn.Sequential(nn.GroupNorm(8, c), nn.GELU(), nn.Conv2d(c, zdim, 1))
@@ -125,9 +129,10 @@ class Jepa(nn.Module):
 class Pixel(nn.Module):
     """Same body as the JEPA, but it draws the full map, with shortcuts that carry fine detail."""
 
-    def __init__(self, c=128, depth=4):
+    def __init__(self, c=128, depth=4, kinds=5):
         super().__init__()
-        self.a = nn.Sequential(nn.Conv2d(LAND_CH + 2, c // 4, 3, padding=1), nn.GELU())
+        self.kinds = kinds
+        self.a = nn.Sequential(nn.Conv2d(kinds + REST + 2, c // 4, 3, padding=1), nn.GELU())
         self.b = nn.Sequential(nn.Conv2d(c // 4, c // 2, 4, stride=2, padding=1), Res(c // 2))
         self.c = nn.Sequential(nn.Conv2d(c // 2, c, 4, stride=2, padding=1), Res(c))
         self.mix = Mixer(c, depth)
@@ -153,9 +158,10 @@ class Pixel(nn.Module):
 class Direct(nn.Module):
     """Same body again, but its only output is the average burned share."""
 
-    def __init__(self, c=128, depth=4):
+    def __init__(self, c=128, depth=4, kinds=5):
         super().__init__()
-        self.down, self.mix = Down(LAND_CH + 2, c), Mixer(c, depth)
+        self.kinds = kinds
+        self.down, self.mix = Down(kinds + REST + 2, c), Mixer(c, depth)
         self.last = nn.Sequential(nn.GroupNorm(8, c), nn.GELU(), nn.Conv2d(c, 1, 1))
 
     def forward(self, context, land, breaks):

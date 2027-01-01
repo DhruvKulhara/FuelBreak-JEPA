@@ -28,7 +28,7 @@ from search import RaceScorer, SimScorer, search
 
 p = argparse.ArgumentParser()
 p.add_argument("--split", choices=["val", "test"], default="val")
-p.add_argument("--real", action="store_true")            # the real maps in real_maps.npz instead
+p.add_argument("--real", nargs="?", const="real_maps.npz", default="")   # real maps instead (practice by default)
 p.add_argument("--n", type=int, default=100)
 p.add_argument("--methods", default="random,cross,two_lines,grid_2x1")
 p.add_argument("--model", default="")
@@ -57,8 +57,10 @@ class ModelScorer:
     def start(self, land, context):
         from models import make_inputs
         t = lambda a: torch.as_tensor(np.asarray(a, np.float32))[None].to(self.device)
-        self.context, self.land = make_inputs(t(context), t(land["height"]), t(land["fuel"]),
-                                              t([land["moisture"], land["wind_speed"], land["wind_dir"]]))
+        kinds = self.models[0].kinds
+        fuel = land["fuel"] if kinds == 5 else land.get("fuel13", w.TRUE_TYPE[land["fuel"]])
+        self.context, self.land = make_inputs(t(context), t(land["height"]), t(fuel),
+                                              t([land["moisture"], land["wind_speed"], land["wind_dir"]]), kinds)
 
     @torch.no_grad()
     def __call__(self, masks):
@@ -114,7 +116,7 @@ if __name__ == "__main__":
         if not done:
             out.writerow(["landscape", "method", "none_burned", "burned", "reduction_pct", "plan_seconds", "layouts"])
         offset = SKIP if args.split == "val" else 0
-        real = dict(np.load("real_maps.npz")) if args.real else None
+        real = dict(np.load(args.real)) if args.real else None
         for i in range(min(args.n, len(real["height"])) if real else args.n):
             number = 3_000_000 + i if real else w.SPLIT_START[args.split] + offset + i
             todo = [m for m in args.methods.split(",") if (number, m + args.name) not in done]

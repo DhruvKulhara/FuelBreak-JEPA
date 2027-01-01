@@ -42,11 +42,13 @@ FUELS13 = [presets.NBBarren, presets.ShortGrass, presets.GrassTimberShrubOversto
 # The models only know the 5 types above, so they are shown the one that burns at the closest
 # speed (flat ground, 7% moisture, 7.5 mph wind). The simulator always burns the true type.
 CLOSEST = np.array([3, 4, 2, 1, 0, 2, 4, 4, 3, 3, 3, 3, 2, 2])
+TRUE_TYPE = np.array([4, 3, 5, 10, 1])       # the other way round: our 5 types as standard numbers
 # the 8 neighbours, as (dx, dy)
 DX = np.array([1, 1, 0, -1, -1, -1, 0, 1])
 DY = np.array([0, 1, 1, 1, 0, -1, -1, -1])
 # landscape numbers: each split has its own range, so they can never overlap
-SPLIT_START = {"train": 0, "val": 1_000_000, "test": 2_000_000}
+SPLIT_START = {"train": 0, "val": 1_000_000, "test": 2_000_000,
+               "real": 10_000_000, "real_val": 10_005_800}   # real training landscapes, from make_real.py
 
 
 def smooth_noise(rng, size):
@@ -72,6 +74,15 @@ def real_land(row, number):
     return {"number": 3_000_000 + number, "height": np.asarray(row["height"], np.float64),
             "fuel": CLOSEST[fuel13], "fuel13": fuel13,
             **{k: float(row[k]) for k in ("moisture", "wind_speed", "wind_dir")}}
+
+
+def landscape(number):
+    """Any training landscape by number: made up, or a real one from ../data_real."""
+    if number < SPLIT_START["real"]:
+        return make_landscape(number)
+    i = number - SPLIT_START["real"]
+    keys = ("height", "fuel13", "moisture", "wind_speed", "wind_dir")
+    return {**real_land({k: np.load(f"../data_real/{k}.npy", mmap_mode="r")[i] for k in keys}, 0), "number": number}
 
 
 def speed_table(land, wind_speed, wind_dir):

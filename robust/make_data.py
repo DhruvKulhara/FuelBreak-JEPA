@@ -26,8 +26,9 @@ LAYOUTS, FIRES, PER_FILE = 16, 64, 50
 def one_landscape(number):
     from layouts import random_layout, rules
     from search import mutate
-    from world import burn_chance, draw, make_fires, make_landscape
-    land = make_landscape(number)
+    import world as w
+    from world import burn_chance, draw, make_fires
+    land = w.landscape(number)
     rng = np.random.default_rng([number, 77])
     layouts = [random_layout(rng) for _ in range(4)]
     base = list(rules(land).values())
@@ -44,6 +45,7 @@ def one_landscape(number):
     counts = lambda m: np.round(m * FIRES).astype(np.uint8)      # 0..64, one byte per cell
     return {"number": number, "height": land["height"].astype(np.float32),
             "fuel": land["fuel"].astype(np.uint8),
+            "fuel13": land.get("fuel13", w.TRUE_TYPE[land["fuel"]]).astype(np.uint8),
             "weather": np.array([land["moisture"], land["wind_speed"], land["wind_dir"]], np.float32),
             "context": counts(context), "breaks": breaks, "maps": counts(maps)}
 
@@ -59,7 +61,7 @@ def one_file(job):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--split", choices=["train", "val"], required=True)
+    p.add_argument("--split", choices=["train", "val", "real", "real_val"], required=True)
     p.add_argument("--n", type=int, default=1000)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--out", default="../data_robust")

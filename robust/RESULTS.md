@@ -108,3 +108,18 @@ only tie the 1-second simulator search, and the 2-minute search is clearly bette
 
 Best rule (grid_wide): 63.5%. jepaval with 1 second against race: +3.0 at 1 s (2.5 to 3.6),
 +0.4 at 5 s (-0.03 to 0.86, p = 0.34 after Holm), -0.9 at 60 s (-1.3 to -0.5).
+
+## Harder task, second run, Jan 1, 2027 (3 seeds; practice and validation only)
+| Planner | Made-up, 1 s | Made-up, 5 s | Made-up, 60 s | Real, 1 s | Real, 5 s | Real, 60 s |
+|---|---|---|---|---|---|---|
+| race, best setting tried | 72.8% | 75.0% | 76.2% | 74.0%* | 76.5%* | 77.8%* |
+| jepaval | 75.1% | 76.0% | | 75.1% | | |
+| pixel | 75.3% | 76.3% | | 75.3% | | |
+| direct | 75.1% | 75.3% | | 74.6% | | |
+| pure JEPA (1 seed) | 55.0% | 36.7% | | 56.7% | | |
+| best rule (grid_wide) | 63.5% | | | 67.2% | | |
+
+*128 fires, not the best setting for 1 and 5 seconds. run_mix.sh repeats those with 64 fires, quick 8.
+Models were trained on made-up land only. On made-up land, jepaval with 5 seconds matches race with 60 seconds.
+On real land, race with 5 seconds beats jepaval with 1 second by 1.4 points (0.7 to 2.2).
+Next: run_mix.sh adds real landscapes to the training and shows the models all 13 fuel types.

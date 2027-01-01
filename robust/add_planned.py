@@ -22,7 +22,7 @@ from make_data import FIRES, LAYOUTS, PER_FILE
 def burn_layouts(job):
     number, layouts = job
     import world as w
-    land = w.make_landscape(number)
+    land = w.landscape(number)
     none = np.zeros((w.GRID, w.GRID), bool)
     context = w.burn_chance(*w.make_fires(land, FIRES, seed=1), none)
     fires = w.make_fires(land, FIRES, seed=2)
@@ -30,6 +30,7 @@ def burn_layouts(job):
     counts = lambda m: np.round(m * FIRES).astype(np.uint8)
     return {"number": number, "height": land["height"].astype(np.float32),
             "fuel": land["fuel"].astype(np.uint8),
+            "fuel13": land.get("fuel13", w.TRUE_TYPE[land["fuel"]]).astype(np.uint8),
             "weather": np.array([land["moisture"], land["wind_speed"], land["wind_dir"]], np.float32),
             "context": counts(context), "breaks": breaks,
             "maps": counts(np.stack([w.burn_chance(*fires, b) for b in breaks]))}
@@ -39,6 +40,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True)
     p.add_argument("--data", default="../data_robust")
+    p.add_argument("--split", default="train")           # train, or real (real landscapes)
     p.add_argument("--first", type=int, default=0)       # first training landscape to use
     p.add_argument("--n", type=int, default=5000)
     p.add_argument("--rounds", type=int, default=12)
@@ -55,7 +57,7 @@ if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     scorers = [ModelScorer(m, device) for m in args.model.split(",")]
     saved = {}                                           # landscape number -> no-breaks map already on disk
-    for f in sorted(glob.glob(f"{args.data}/train/*.npz")):
+    for f in sorted(glob.glob(f"{args.data}/{args.split}/*.npz")):
         d = np.load(f)
         saved.update(zip(d["number"].tolist(), d["context"]))
     folder = f"{args.data}/{args.out}"
@@ -69,7 +71,7 @@ if __name__ == "__main__":
                 continue
             jobs = []
             for n in numbers[i:i + PER_FILE]:
-                land, rng = w.make_landscape(n), np.random.default_rng([n, 78])
+                land, rng = w.landscape(n), np.random.default_rng([n, 78])
                 scorer = scorers[n % len(scorers)]
                 scorer.start(land, saved[n] / FIRES)
                 best, _, _ = search(scorer, land, seed=1, pop=128, keep=16, rounds=args.rounds, top=60)

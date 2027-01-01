@@ -97,3 +97,14 @@ which fits a search that finds layouts the model wrongly thinks are good.
 
 The models carry over to real ground without retraining and beat every simple rule, but on real maps they
 only tie the 1-second simulator search, and the 2-minute search is clearly better.
+
+## Harder task (16 breaks, 4-hour fires), Jan 1, 2027 (validation, one seed)
+| Planner | 1 s | 5 s | 20 s | 60 s |
+|---|---|---|---|---|
+| race (not tuned for this task yet) | 72.1% | 74.7% | 75.5% | 76.1% |
+| jepaval | 75.1% | 75.8% | | |
+| pixel | 75.3% | 76.2% | | |
+| direct | 75.0% | 75.6% | | |
+
+Best rule (grid_wide): 63.5%. jepaval with 1 second against race: +3.0 at 1 s (2.5 to 3.6),
++0.4 at 5 s (-0.03 to 0.86, p = 0.34 after Holm), -0.9 at 60 s (-1.3 to -0.5).

@@ -46,6 +46,7 @@ simulator that uses every CPU core, and final scores from 256 fires no planner h
 | `run_fourth.sh` | tunes a tougher simulator search (`race`), so the comparison is fair (validation) |
 | `run_real.sh` | the same models on 60 real landscapes from `make_real.py` (real fuel and elevation, made-up weather) |
 | `run_hard.sh` | the harder task: 16 breaks and 4-hour fires, one seed (validation) |
+| `run_hard2.sh` | harder task: more seeds, tuned simulator search, real practice maps |
 | `run_final.sh` | the one-time test on 200 unseen landscapes; claims are in `FINAL_CLAIMS.md` |
 
 Results so far are in `RESULTS.md`.
